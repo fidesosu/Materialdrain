@@ -59,6 +59,14 @@ val appPaths = arrayOf(
 val releaseTag = Regex("""^v${Regex.escape(baseVersion)}\.(\d+)$""")
 fun releaseNumbers(tags: String): List<Int> = tags.lines().mapNotNull { releaseTag.matchEntire(it.trim())?.groupValues?.get(1)?.toInt() }
 
+// The newest commit that changed how often the baseVersion line appears: the one that set this base, which a base's
+// first dev builds count from. A regex with "." for the quotes, which Windows would strip from the argument. Null
+// without git, or while the change to baseVersion isn't committed yet
+val baseCommit: String? = runCatching {
+    val baseLine = "val baseVersion = .${baseVersion.replace(".", "\\.")}."
+    git("log", "-1", "--format=%H", "--pickaxe-regex", "-S", baseLine, "--", buildFile.relativeTo(rootDir).invariantSeparatorsPath)
+}.getOrNull()?.takeIf { it.isNotEmpty() }
+
 val gitVersion: Pair<String, Long>? = runCatching {
     check(git("rev-parse", "--is-shallow-repository") != "true") {
         "the checkout is shallow, so its commits and tags can't be counted (actions/checkout needs fetch-depth: 0)"
@@ -70,11 +78,7 @@ val gitVersion: Pair<String, Long>? = runCatching {
         val next = "$baseVersion.${latest?.plus(1) ?: 0}"
         if (!isDevBuild) next else {
             val since = if (latest != null) "v$baseVersion.$latest" else {
-                // The newest commit that changed how often the line above appears: the one that set this base. A regex with
-                // "." for the quotes, which Windows would strip from the argument
-                val baseLine = "val baseVersion = .${baseVersion.replace(".", "\\.")}."
-                git("log", "-1", "--format=%H", "--pickaxe-regex", "-S", baseLine, "--", buildFile.relativeTo(rootDir).invariantSeparatorsPath)
-                    .ifEmpty { error("the change to baseVersion $baseVersion isn't committed yet") }
+                baseCommit ?: error("the change to baseVersion $baseVersion isn't committed yet")
             }
             // The commits after the release, or the one that set the base and those after it: dev builds start at 1
             val commits = git("rev-list", "--count", "$since..HEAD", "--", *appPaths).toInt() + (if (latest == null) 1 else 0)
@@ -254,11 +258,29 @@ dependencies {
  * code and resources, the hosts', the bundled configs; not tests, the workflows or docs), the last 150, newest first, each
  * as the first paragraph of its message with its time. A commit with a "Changes: none" line is left out. The asset
  * changes.json; empty without git.
+ *
+ * Each change also says where it came, which the full update sheet groups them by: "version", the build it first came
+ * in, named as the builds are (see versionName): "1.6.1-dev.5" for the 5th commit changing the app (appPaths) after
+ * v1.6.0, "1.6.0-dev.12" for one before v1.6.0 (counted from the commit that set the base, as those builds were), and for
+ * a commit of an older base the release it came in ("1.5.20261014.1558"); and "release", the first release (v tag) which
+ * has it ("1.6.0"), left out while no release has it yet.
  */
 abstract class ChangesTask : DefaultTask() {
     /** The commit it's made from: made again for each new one */
     @get:Input
     abstract val head: Property<String>
+
+    /** baseVersion ("1.6"), whose releases' dev builds have numbers */
+    @get:Input
+    abstract val baseVersion: Property<String>
+
+    /** The commit that set baseVersion, which its first dev builds count from (empty when unknown) */
+    @get:Input
+    abstract val baseCommit: Property<String>
+
+    /** What goes into the APK (appPaths): the commits which count for a dev build's number */
+    @get:Input
+    abstract val appPaths: ListProperty<String>
 
     @get:Internal
     abstract val repository: DirectoryProperty
@@ -269,28 +291,81 @@ abstract class ChangesTask : DefaultTask() {
     @get:Inject
     abstract val exec: ExecOperations
 
+    private fun runGit(vararg args: String): String {
+        val out = ByteArrayOutputStream()
+        exec.exec {
+            workingDir = repository.get().asFile
+            commandLine("git", *args)
+            standardOutput = out
+        }
+        return out.toString(Charsets.UTF_8)
+    }
+
+    private fun lines(text: String): List<String> = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+
     @TaskAction
     fun write() {
-        val log = if (head.get() == NO_GIT) "" else {
-            val out = ByteArrayOutputStream()
-            exec.exec {
-                workingDir = repository.get().asFile
-                commandLine(
-                    "git", "log", "--no-merges", "-150", "--format=%ct%x1f%B%x1e", "HEAD", "--",
-                    ":(glob)app/src/main/**", ":(glob)provider-*/src/main/**", ":(glob)docs/provider-configs/**", ":(exclude,glob)**/*.md"
-                )
-                standardOutput = out
-            }
-            out.toString(Charsets.UTF_8)
-        }
+        val log = if (head.get() == NO_GIT) "" else runGit(
+            "log", "--no-merges", "-150", "--format=%H%x1f%ct%x1f%B%x1e", "HEAD", "--",
+            ":(glob)app/src/main/**", ":(glob)provider-*/src/main/**", ":(glob)docs/provider-configs/**", ":(exclude,glob)**/*.md"
+        )
+        val places = if (log.isEmpty()) emptyMap() else runCatching { places() }.getOrDefault(emptyMap())
         val changes = log.split('\u001e').map { it.trim() }.filter { it.isNotEmpty() }.mapNotNull { entry ->
-            val time = entry.substringBefore('\u001f').trim().toLongOrNull() ?: return@mapNotNull null
-            val message = entry.substringAfter('\u001f')
+            val fields = entry.split('\u001f', limit = 3)
+            if (fields.size < 3) return@mapNotNull null
+            val time = fields[1].trim().toLongOrNull() ?: return@mapNotNull null
+            val message = fields[2]
             if (message.lines().any { it.trim().equals("Changes: none", ignoreCase = true) }) return@mapNotNull null
             val text = message.trim().split(Regex("\\r?\\n\\s*\\r?\\n"), limit = 2).first().split(Regex("\\s+")).joinToString(" ")
-            if (text.isEmpty()) null else mapOf("time" to time, "text" to text)
+            if (text.isEmpty()) return@mapNotNull null
+            val place = places[fields[0].trim()]
+            buildMap<String, Any> {
+                put("time", time)
+                put("text", text)
+                place?.version?.takeIf { it.isNotEmpty() }?.let { put("version", it) }
+                place?.release?.let { put("release", it) }
+            }
         }
         outputDir.get().file("changes.json").asFile.writeText(groovy.json.JsonOutput.toJson(mapOf("changes" to changes)))
+    }
+
+    private class Place(val version: String, val release: String?)
+
+    /** Where each commit changing the app came, by its hash (see the class's description). */
+    private fun places(): Map<String, Place> {
+        val base = baseVersion.get()
+        val baseTag = Regex("""^v${Regex.escape(base)}\.(\d+)$""")
+        val paths = appPaths.get().toTypedArray()
+        val start = baseCommit.get().takeIf { it.isNotEmpty() }
+        // The releases behind HEAD, oldest first: each has the commits the one before it hadn't
+        val tags = lines(runGit("for-each-ref", "--merged", "HEAD", "--sort=creatordate", "--format=%(refname:short)", "refs/tags/v*"))
+        val result = HashMap<String, Place>()
+        var previous: String? = null
+        // The commits of one release (or, release null, of what comes after the newest), numbered as its dev builds were
+        fun segment(until: String, release: String?, devName: String?) {
+            val range = listOfNotNull(until, previous?.let { "^$it" })
+            val numbers = if (devName == null) emptyMap() else {
+                // After a release of this base, its builds count from it; the base's first release counts from the commit
+                // that set the base, that one included
+                val counted = if (previous?.let(baseTag::matches) == true || start == null) range else listOf(until, "^$start^")
+                lines(runGit("rev-list", "--reverse", *counted.toTypedArray(), "--", *paths)).withIndex().associate { (i, hash) -> hash to i + 1 }
+            }
+            for (hash in lines(runGit("rev-list", *range.toTypedArray(), "--", *paths))) {
+                if (hash in result) continue
+                val number = numbers[hash]
+                val version = if (devName != null && number != null) "$devName-dev.$number" else release ?: ""
+                result[hash] = Place(version, release)
+            }
+        }
+        for (tag in tags) {
+            val name = tag.removePrefix("v")
+            segment(tag, name, devName = name.takeIf { baseTag.matches(tag) })
+            previous = tag
+        }
+        // After the newest release: the next one's dev builds
+        val latest = tags.mapNotNull { baseTag.matchEntire(it)?.groupValues?.get(1)?.toInt() }.maxOrNull()
+        segment("HEAD", null, devName = "$base.${latest?.plus(1) ?: 0}")
+        return result
     }
 
     companion object {
@@ -298,11 +373,17 @@ abstract class ChangesTask : DefaultTask() {
     }
 }
 
+val changesBaseVersion = baseVersion
+val changesBaseCommit = baseCommit.orEmpty()
+val changesAppPaths = appPaths.toList()
 val changesHead: String = runCatching { git("rev-parse", "HEAD") }.getOrNull()?.takeIf { it.isNotEmpty() } ?: ChangesTask.NO_GIT
 androidComponents {
     onVariants { variant ->
         val task = tasks.register<ChangesTask>("generate${variant.name.replaceFirstChar { it.uppercase() }}Changes") {
             head.set(changesHead)
+            baseVersion.set(changesBaseVersion)
+            baseCommit.set(changesBaseCommit)
+            appPaths.set(changesAppPaths)
             repository.set(rootDir)
         }
         variant.sources.assets?.addGeneratedSourceDirectory(task, ChangesTask::outputDir)

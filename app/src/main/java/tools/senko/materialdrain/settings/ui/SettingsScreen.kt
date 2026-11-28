@@ -1,5 +1,6 @@
 package tools.senko.materialdrain.settings.ui
 
+import tools.senko.materialdrain.ui.LocalBottomInset
 import tools.senko.materialdrain.ui.theme.AppShapes
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
@@ -140,7 +141,8 @@ fun SettingsScreenContent(
         val category = settingsCategory(shownId)
         // Room after the last row for the button over the bottom of the screen (the Save button, or the navigation
         // button of the prototype): its height, the margin it keeps from the edge, and a gap above it
-        val bottomRoom = if (isFabVisible) fabHeight + 32.dp else 16.dp
+        // The page goes on under the navigation (see App's underNavigationBar): its end is kept clear of it
+        val bottomRoom = (if (isFabVisible) fabHeight + 32.dp else 16.dp) + LocalBottomInset.current
         pageStates.SaveableStateProvider(category?.id ?: "categories") {
             if (category == null) {
                 SettingsHome(environment, onOpen = { onCategoryChange(it.id) }, bottomRoom = bottomRoom)

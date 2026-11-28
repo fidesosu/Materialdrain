@@ -1,5 +1,6 @@
 package tools.senko.materialdrain.upload
 
+import tools.senko.materialdrain.ui.LocalBottomInset
 import tools.senko.materialdrain.ui.theme.AppShapes
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -321,10 +322,9 @@ fun UploadScreenContent(
                         Text("${formatSize(effectiveSize)}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom=8.dp), textAlign = TextAlign.Center)
                     }
                 }
-                // Add Spacer at the end of the scrollable content if FAB is visible
-                if (isFabVisible) {
-                    Spacer(Modifier.height(fabHeight + 16.dp)) // 16.dp for extra margin
-                }
+                // Room at the end of the scrollable content for the FAB, when it's there (16.dp for extra margin), and
+                // for the navigation the page goes on under (see App's underNavigationBar)
+                Spacer(Modifier.height((if (isFabVisible) fabHeight + 16.dp else 0.dp) + LocalBottomInset.current))
             }
             DotScrollbar(state = scrollState)
         }

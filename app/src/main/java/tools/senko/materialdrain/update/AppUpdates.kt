@@ -39,9 +39,13 @@ private const val MAX_UPDATE_JSON_BYTES = 512L * 1024
 private const val CHANGES_ASSET = "changes.json"
 private const val APK_MIME_TYPE = "application/vnd.android.package-archive"
 
-/** One change a release brings: the first paragraph of a commit's message, and the commit's time. */
+/**
+ * One change a release brings: the first paragraph of a commit's message, and the commit's time. [version] is the build it
+ * first came in ("1.6.1-dev.5", or a release's name), [release] the first release which has it ("1.6.0"), null while
+ * none does yet (see ChangesTask in app/build.gradle.kts); both null in the descriptions of releases from before them.
+ */
 @Serializable
-data class UpdateChange(val time: Long, val text: String)
+data class UpdateChange(val time: Long, val text: String, val version: String? = null, val release: String? = null)
 
 /** The changes the app comes with (the asset changes.json, see ChangesTask in app/build.gradle.kts). */
 @Serializable
@@ -175,11 +179,7 @@ class AppUpdates(
         if (lastSeen == installed.commitTime) return
         settings.lastSeenCommitTime = installed.commitTime
         if (!settings.showWhatsNew.value) return
-        val changes = withContext(Dispatchers.IO) {
-            runCatching {
-                appContext.assets.open(CHANGES_ASSET).use { json.decodeFromString<BundledChanges>(it.readBytes().decodeToString()).changes }
-            }.getOrDefault(emptyList())
-        }
+        val changes = bundledChanges()
         whatsNewSince(lastSeen, installed, changes).takeIf { it.isNotEmpty() }?.let { _whatsNew.value = it }
     }
 
@@ -262,6 +262,39 @@ class AppUpdates(
     fun skip(update: AvailableUpdate) {
         settings.skippedUpdateCode = update.info.versionCode
         dismiss()
+    }
+
+    /**
+     * Installs the stable release [versionName] ("1.6.0"), picked in the full update sheet instead of the newest: its own
+     * description (update.json, by its tag, no GitHub API) says which APK it is. A release without one, or not newer
+     * than the installed build, fails with a message, as a failed download does.
+     */
+    fun installRelease(versionName: String, changes: List<UpdateChange>) {
+        if (_download.value is UpdateDownload.Running) return
+        _download.value = UpdateDownload.Running(null)
+        downloadJob = scope.launch {
+            val info = try {
+                fetch("$releasesUrl/download/v$versionName/update.json")
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _download.value = UpdateDownload.Failed(e.message ?: appContext.getString(R.string.update_couldn_t_reach_github))
+                return@launch
+            }
+            if (info == null || info.versionCode <= installed.versionCode) {
+                _download.value = UpdateDownload.Failed(appContext.getString(R.string.update_release_not_installable, versionName))
+                return@launch
+            }
+            _download.value = UpdateDownload.None
+            install(AvailableUpdate(info, isDev = false, apkUrl = "$releasesUrl/download/v$versionName/${info.apk}", changes = changes))
+        }
+    }
+
+    /** The changes this build came with (its changes.json): what the full What's new sheet shows. */
+    suspend fun bundledChanges(): List<UpdateChange> = withContext(Dispatchers.IO) {
+        runCatching {
+            appContext.assets.open(CHANGES_ASSET).use { json.decodeFromString<BundledChanges>(it.readBytes().decodeToString()).changes }
+        }.getOrDefault(emptyList())
     }
 
     /** Downloads [update] and opens the installer with it. */
