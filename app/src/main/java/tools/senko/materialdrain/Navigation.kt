@@ -236,6 +236,9 @@ private val ShownDotWidth = 20.dp
  */
 private val DotPitch = 20.dp
 
+/** The room the [TabStrip]'s pill leaves beside its first and last dot. */
+private val PillPadding = 6.dp
+
 /** How long a dot takes to fade to or from the accent colour. */
 private const val DOT_FADE_MILLIS = 150
 
@@ -248,6 +251,9 @@ private val StripStep = 32.dp
  * are on either side of it; the screen's title says which it is. The tabs are changed with a swipe sideways across the
  * page (see sidewaysSwipe), or along this row, a tab for every [StripStep] the finger goes, with a light vibration each;
  * a tapped dot goes to its tab too. It keeps clear of the system's navigation bar.
+ *
+ * The dots sit on a pill, the only part of the row that's drawn and that takes touches: the file lists go on under the
+ * row and the system's navigation bar (see App's underNavigationBar), so beside the pill they show, and can be tapped.
  */
 @Composable
 fun TabStrip(currentTab: Tab?, tabs: List<Tab>, onTabSelected: (Tab) -> Unit, modifier: Modifier = Modifier) {
@@ -263,7 +269,12 @@ fun TabStrip(currentTab: Tab?, tabs: List<Tab>, onTabSelected: (Tab) -> Unit, mo
             .fillMaxWidth()
             .navigationBarsPadding()
             .height(StripHeight)
-            .pointerInput(rtl) {
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shadowElevation = 2.dp,
+            modifier = Modifier.pointerInput(rtl) {
                 val step = StripStep.toPx()
                 var pulled = 0f
                 var from = 0
@@ -287,10 +298,11 @@ fun TabStrip(currentTab: Tab?, tabs: List<Tab>, onTabSelected: (Tab) -> Unit, mo
                     }
                 )
             }
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            tabs.forEachIndexed { index, tab ->
-                StripDot(tab, selected = index == currentIndex, onClick = { select(tab) })
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = PillPadding)) {
+                tabs.forEachIndexed { index, tab ->
+                    StripDot(tab, selected = index == currentIndex, onClick = { select(tab) })
+                }
             }
         }
     }

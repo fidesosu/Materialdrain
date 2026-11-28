@@ -16,6 +16,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import tools.senko.materialdrain.ui.components.rememberSheetBounce
 import androidx.compose.ui.unit.dp
 import tools.senko.materialdrain.ui.preview.PreviewTheme
 import tools.senko.materialdrain.ui.preview.ThemePreviews
@@ -29,16 +31,18 @@ import tools.senko.materialdrain.R
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WhatsNewSheet(versionName: String, changes: List<UpdateChange>, onClose: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onClose, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        WhatsNewContent(versionName, changes, onClose)
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val bounce = rememberSheetBounce(sheetState)
+    ModalBottomSheet(onDismissRequest = onClose, sheetState = sheetState, modifier = bounce.sheetModifier) {
+        WhatsNewContent(versionName, changes, onClose, Modifier.nestedScroll(bounce.connection))
     }
 }
 
 @Composable
-private fun WhatsNewContent(versionName: String, changes: List<UpdateChange>, onClose: () -> Unit) {
+private fun WhatsNewContent(versionName: String, changes: List<UpdateChange>, onClose: () -> Unit, modifier: Modifier = Modifier) {
     Column(
         verticalArrangement = Arrangement.spacedBy(16.dp),
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
             .padding(start = 24.dp, end = 24.dp, bottom = 24.dp)

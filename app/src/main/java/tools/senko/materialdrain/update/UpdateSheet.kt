@@ -27,6 +27,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import tools.senko.materialdrain.ui.components.rememberSheetBounce
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
@@ -60,8 +62,10 @@ fun UpdateSheet(
     onLater: () -> Unit,
     onSkip: () -> Unit
 ) {
-    ModalBottomSheet(onDismissRequest = onLater, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
-        UpdateSheetContent(update, installed, download, onUpdate, onLater, onSkip)
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val bounce = rememberSheetBounce(sheetState)
+    ModalBottomSheet(onDismissRequest = onLater, sheetState = sheetState, modifier = bounce.sheetModifier) {
+        UpdateSheetContent(update, installed, download, onUpdate, onLater, onSkip, Modifier.nestedScroll(bounce.connection))
     }
 }
 
@@ -72,13 +76,14 @@ private fun UpdateSheetContent(
     download: UpdateDownload,
     onUpdate: () -> Unit,
     onLater: () -> Unit,
-    onSkip: () -> Unit
+    onSkip: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
 
     Column(
         verticalArrangement = Arrangement.spacedBy(16.dp),
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
             .padding(start = 24.dp, end = 24.dp, bottom = 24.dp)

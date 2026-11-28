@@ -771,10 +771,11 @@ fun MaterialdrainScreen() {
                 val targetTab = shown.tab
                 // Without the app's bottom bar, the file screens and the details go on under the system's navigation bar
                 // (the lists add room for it after their last item, see LocalBottomInset) instead of being cut off above it.
-                // The upload and settings screens keep their buttons clear of it.
+                // The upload and settings screens keep their buttons clear of it. With swipe navigation they go on under
+                // its row of dots too, which only draws a pill around them (see TabStrip)
                 val bottomBarShown = !useRail && targetScreen != Screen.FileDetail && navBarOrder.size > 1
                 val goesUnderBars = targetScreen in setOf(Screen.FileDetail, Screen.Files, Screen.Lists, Screen.Filesystem)
-                val underNavigationBar = !bottomBarShown && goesUnderBars
+                val underNavigationBar = goesUnderBars && (!bottomBarShown || gestureNav)
                 // The miniplayer floats over those screens, so what's behind it shows while it's swiped away; they still
                 // add room for it after their last item, so nothing stays out of reach under it
                 val bottomPadding = paddingValues.calculateBottomPadding()

@@ -14,6 +14,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -33,7 +35,12 @@ import tools.senko.materialdrain.ui.icons.automirrored.filled.KeyboardArrowRight
 import tools.senko.materialdrain.ui.icons.automirrored.filled.OpenInNew
 import tools.senko.materialdrain.ui.icons.filled.Info
 import tools.senko.materialdrain.ui.icons.outlined.Info
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import tools.senko.materialdrain.ui.icons.filled.Check
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedButton
@@ -429,7 +436,10 @@ private fun RowTexts(title: String, summary: String?, depth: Int, modifier: Modi
     }
 }
 
-/** A choice of a few options: its title, then the options side by side, the chosen one filled. */
+/**
+ * A choice of a few options: its title, then the options side by side, the chosen one filled. When a label wouldn't fit
+ * its share of the row (many options, long names, a large font), they're chips instead, which wrap onto another line.
+ */
 @Composable
 private fun <T> ChoiceRow(
     item: SettingsItem.Choice<T>,
@@ -448,19 +458,50 @@ private fun <T> ChoiceRow(
             if (item.info != null) InfoButton(unfolded, enabled, onInfo)
         }
         Spacer(Modifier.size(6.dp))
-        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth().padding(end = 4.dp)) {
-            item.options.forEachIndexed { index, (label, value) ->
-                SegmentedButton(
-                    selected = value == selected,
-                    onClick = { with(item) { environment.onSelect(value) } },
-                    enabled = enabled,
-                    shape = SegmentedButtonDefaults.itemShape(index, item.options.size),
-                    label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                )
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(end = 4.dp)) {
+            val measurer = rememberTextMeasurer()
+            val labelStyle = MaterialTheme.typography.labelLarge
+            val density = LocalDensity.current
+            val widestLabel = remember(item.options, labelStyle, density) {
+                with(density) { item.options.maxOfOrNull { measurer.measure(it.first, labelStyle, maxLines = 1).size.width.toDp() } ?: 0.dp }
+            }
+            if (widestLabel + SegmentChrome <= maxWidth / item.options.size.coerceAtLeast(1)) {
+                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                    item.options.forEachIndexed { index, (label, value) ->
+                        SegmentedButton(
+                            selected = value == selected,
+                            onClick = { with(item) { environment.onSelect(value) } },
+                            enabled = enabled,
+                            shape = SegmentedButtonDefaults.itemShape(index, item.options.size),
+                            label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                        )
+                    }
+                }
+            } else {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item.options.forEach { (label, value) ->
+                        val chosen = value == selected
+                        FilterChip(
+                            selected = chosen,
+                            onClick = { with(item) { environment.onSelect(value) } },
+                            enabled = enabled,
+                            label = { Text(label) },
+                            leadingIcon = if (chosen) {
+                                { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) }
+                            } else null
+                        )
+                    }
+                }
             }
         }
     }
 }
+
+/**
+ * What a segment of a [ChoiceRow] takes besides its label: its padding on both sides, the chosen one's check and the
+ * room after it, and its border.
+ */
+private val SegmentChrome = 12.dp * 2 + 18.dp + 8.dp + 2.dp
 
 /** The ⓘ of a row: unfolds its explanation under it, and is filled while it's unfolded. */
 @Composable
