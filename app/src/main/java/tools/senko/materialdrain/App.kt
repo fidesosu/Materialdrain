@@ -90,6 +90,7 @@ import tools.senko.materialdrain.settings.ui.settingsCatalog
 import tools.senko.materialdrain.files.key
 import tools.senko.materialdrain.ui.LocalBlurredBackdrop
 import tools.senko.materialdrain.ui.LocalBottomInset
+import tools.senko.materialdrain.ui.LocalScreenSliding
 import tools.senko.materialdrain.browser.ScreenAction
 import tools.senko.materialdrain.browser.ViewChoice
 import tools.senko.materialdrain.browser.ScreenMenuEntries
@@ -779,8 +780,11 @@ fun MaterialdrainScreen() {
                 val bottomPadding = paddingValues.calculateBottomPadding()
                 val behindMiniPlayer = if (goesUnderBars) miniPlayerHeightDp.coerceAtMost(bottomPadding) else 0.dp
                 val layoutDirection = LocalLayoutDirection.current
+                // Still before its first frame too, when the slide has been set but hasn't started yet
+                val screenSliding = transition.isRunning || transition.currentState != transition.targetState
                 CompositionLocalProvider(
-                    LocalBottomInset provides if (underNavigationBar) bottomPadding else behindMiniPlayer
+                    LocalBottomInset provides if (underNavigationBar) bottomPadding else behindMiniPlayer,
+                    LocalScreenSliding provides screenSliding
                 ) {
                 Box(
                     modifier = Modifier

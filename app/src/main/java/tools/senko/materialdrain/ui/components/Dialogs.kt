@@ -50,7 +50,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import tools.senko.materialdrain.util.formatSize
 import androidx.compose.ui.unit.dp
 import tools.senko.materialdrain.provider.api.ApiResponse
 import tools.senko.materialdrain.provider.api.StorageNode
@@ -120,6 +122,60 @@ fun ConfirmDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.browser_cancel)) } }
     )
 }
+
+/**
+ * The ⋮ menu's "Upload text": a file name (".txt" is added, shown after it; blank for [defaultName]) and the text, which
+ * goes up as a .txt file. Upload is off while the text is blank.
+ */
+@Composable
+fun TextUploadDialog(
+    defaultName: String,
+    onConfirm: (name: String, text: String) -> Unit,
+    onDismiss: () -> Unit,
+    initialText: String = ""
+) {
+    var name by remember { mutableStateOf("") }
+    var text by remember { mutableStateOf(initialText) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.browser_upload_text)) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(stringResource(R.string.browser_text_file_name)) },
+                    placeholder = { Text(defaultName, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    suffix = { Text(".txt") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    label = { Text(stringResource(R.string.upload_paste_text_here)) },
+                    minLines = 6,
+                    maxLines = 12,
+                    modifier = Modifier.fillMaxWidth(),
+                    supportingText = {
+                        val size = text.toByteArray().size.toLong()
+                        Text(
+                            text = if (size > 0) "${text.length} characters · ${formatSize(size)}" else stringResource(R.string.upload_uploaded_as_a_txt_file),
+                            modifier = Modifier.fillMaxWidth(),
+                            textAlign = TextAlign.End
+                        )
+                    }
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onConfirm(name, text) }, enabled = text.isNotBlank()) { Text(stringResource(R.string.upload_upload)) }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.browser_cancel)) } }
+    )
+}
+
 /**
  * Lets the user browse the folders of the filesystem and pick one: a path along the top (each folder in it tappable),
  * the folders of the open one below, in a list of a fixed height so the dialog never changes size while browsing. Going
@@ -325,6 +381,19 @@ private fun TextInputDialogPreview() {
             initialValue = PreviewSamples.image.name,
             supportingText = "The extension stays as it is.",
             onConfirm = {},
+            onDismiss = {}
+        )
+    }
+}
+
+@ThemePreviews
+@Composable
+private fun TextUploadDialogPreview() {
+    PreviewTheme {
+        TextUploadDialog(
+            defaultName = "text_2026-11-28_14-05-00",
+            initialText = "Shopping list:\n- milk\n- fried tofu\n- rice",
+            onConfirm = { _, _ -> },
             onDismiss = {}
         )
     }

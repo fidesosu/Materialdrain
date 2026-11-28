@@ -16,6 +16,12 @@ import androidx.compose.ui.unit.dp
 val LocalReduceMotion = compositionLocalOf { false }
 
 /**
+ * Whether the app's screen is sliding in or out (between tabs, see App's screenTransition). A page changing under it
+ * (the Filesystem tab opening its saved folder as it comes in) is swapped at once instead of sliding as well.
+ */
+val LocalScreenSliding = compositionLocalOf { false }
+
+/**
  * Whether the previews of files show the thumbnail of the file, blurred, as a backdrop (behind a fullscreen image,
  * and while a preview is loading).
  */

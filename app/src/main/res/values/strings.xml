@@ -105,6 +105,8 @@
     <string name="browser_file_ids">File IDs</string>
     <string name="browser_files_already_exist_here_and">"%1$s files already exist here and will be replaced: "</string>
     <string name="browser_folder_name">Folder name</string>
+    <string name="browser_text_file_name">File name</string>
+    <string name="browser_upload_text">Upload text</string>
     <string name="browser_folders_are_deleted_with_everything">"Folders are deleted with everything inside. "</string>
     <string name="browser_folders_couldn_t_be_opened">%1$s folders couldn\'t be opened</string>
     <string name="browser_go_to_files_or_a">Go to Files or a folder to upload them</string>

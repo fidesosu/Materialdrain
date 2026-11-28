@@ -72,6 +72,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Immutable
 import tools.senko.materialdrain.ui.LocalReduceMotion
+import tools.senko.materialdrain.ui.LocalScreenSliding
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.Crossfade
 import tools.senko.materialdrain.ui.components.RefreshIndicator
 import androidx.compose.ui.graphics.graphicsLayer
@@ -202,6 +205,9 @@ fun BrowserContent(
             // from the right, back up from the left, as the app's screens do. Its own changes (loaded,
             // refreshed) don't slide
             val reduceMotion = LocalReduceMotion.current
+            // While the screen itself slides (into this tab), a new page (the saved folder, opened as the tab comes in)
+            // is swapped at once: one slide, not two
+            val screenSliding = LocalScreenSliding.current
             // What each page showed last: the one sliding out keeps showing it. Only which page it is goes to the slide, so
             // the page's own changes while it slides (its listing coming) don't start the slide over
             val current = BrowserPage(entries, isLoading, errorMessage, keyMissing)
@@ -212,8 +218,11 @@ fun BrowserContent(
                 contentKey = { it.key },
                 // The same as between the app's screens (see pageTransition): deeper is forward, a page as deep crossfades
                 transitionSpec = {
-                    val direction = targetState.depth.compareTo(initialState.depth)
-                    pageTransition(forward = if (direction == 0) null else direction > 0, reduceMotion = reduceMotion)
+                    if (screenSliding) EnterTransition.None togetherWith ExitTransition.None
+                    else {
+                        val direction = targetState.depth.compareTo(initialState.depth)
+                        pageTransition(forward = if (direction == 0) null else direction > 0, reduceMotion = reduceMotion)
+                    }
                 },
                 label = "browserPage",
                 modifier = Modifier.fillMaxSize()

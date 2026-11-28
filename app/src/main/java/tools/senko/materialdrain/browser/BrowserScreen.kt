@@ -47,6 +47,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.rememberCoroutineScope
+import tools.senko.materialdrain.defaultTextUploadName
+import tools.senko.materialdrain.textUploadFile
+import tools.senko.materialdrain.ui.components.TextUploadDialog
+import tools.senko.materialdrain.ui.icons.filled.Description
 import tools.senko.materialdrain.files.FileActionDialogs
 import tools.senko.materialdrain.files.FileActionRequest
 import tools.senko.materialdrain.files.FileInfoViewModel
@@ -274,6 +282,9 @@ fun BrowserScreen(
     // Filesystem dialogs
     var showNewFolderDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
+    // The ⋮ menu's "Upload text" (Files and Filesystem): the text goes up as a .txt file, the way picked files do
+    var showTextUploadDialog by remember { mutableStateOf(false) }
+    val textUploadScope = rememberCoroutineScope()
     var entryToRename by remember { mutableStateOf<StorageNode?>(null) }
     var entryToDelete by remember { mutableStateOf<StorageNode?>(null) }
     var showBulkDelete by remember { mutableStateOf(false) }
@@ -332,6 +343,24 @@ fun BrowserScreen(
     }
 
     // ---- Dialogs ----
+    if (showTextUploadDialog) {
+        TextUploadDialog(
+            defaultName = remember { defaultTextUploadName().removeSuffix(".txt") },
+            onConfirm = { name, text ->
+                showTextUploadDialog = false
+                val uploadMode = mode
+                textUploadScope.launch {
+                    val uri = withContext(Dispatchers.IO) { textUploadFile(context, text, name) }
+                    when (uploadMode) {
+                        BrowserMode.FILESYSTEM -> filesystemViewModel.onFilesPickedForUpload(listOf(uri), context)
+                        BrowserMode.FILES -> onUploadFiles?.invoke(listOf(uri))
+                        else -> {}
+                    }
+                }
+            },
+            onDismiss = { showTextUploadDialog = false }
+        )
+    }
     if (showNewFolderDialog) {
         TextInputDialog(
             title = stringResource(R.string.browser_new_folder),
@@ -609,9 +638,13 @@ fun BrowserScreen(
         // The Files screen's upload, as the Filesystem's: new files of the host
         if (mode == BrowserMode.FILES && onUploadFiles != null) {
             add(ScreenAction(Icons.Filled.Upload, stringResource(R.string.upload_upload)) { filesUploadLauncher.launch("*/*") })
+            add(ScreenAction(Icons.Filled.Description, stringResource(R.string.browser_upload_text)) { showTextUploadDialog = true })
         }
         if (mode == BrowserMode.FILESYSTEM && fsState.canWrite) {
-            if (canUploadFs) add(ScreenAction(Icons.Filled.Upload, stringResource(R.string.upload_upload), enabled = !fsState.isModifying && fsUploadStatus == null) { filesystemUploadLauncher.launch("*/*") })
+            if (canUploadFs) {
+                add(ScreenAction(Icons.Filled.Upload, stringResource(R.string.upload_upload), enabled = !fsState.isModifying && fsUploadStatus == null) { filesystemUploadLauncher.launch("*/*") })
+                add(ScreenAction(Icons.Filled.Description, stringResource(R.string.browser_upload_text), enabled = !fsState.isModifying && fsUploadStatus == null) { showTextUploadDialog = true })
+            }
             if (canMkdirFs) add(ScreenAction(Icons.Filled.CreateNewFolder, stringResource(R.string.browser_new_folder), enabled = !fsState.isModifying) { showNewFolderDialog = true })
             if (fsState.canImport) add(ScreenAction(Icons.Filled.Link, stringResource(R.string.browser_import_files_by_id), enabled = !fsState.isModifying) { showImportDialog = true })
         }
