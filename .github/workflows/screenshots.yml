@@ -1,5 +1,6 @@
 #file: noinspection SpellCheckingInspection
-# Takes the screenshots of the app (app/src/androidTest, see ScreenshotTest) on a Pixel 8 emulator, light and dark, and
+# Takes the screenshots of the app (app/src/androidTest, see ScreenshotTest) on a Pixel 6 emulator (1080 x 2400, as the
+# compat workflow's; the runner's avdmanager has no pixel_8), light and dark, and
 # puts them on the website branch, in docs/images/screenshots/light and dark, where the README and the docs show them
 # from the website. Then builds the website, as a push made here doesn't start its workflow by itself.
 # Run by the build workflow for each new 1.X.0 release (a new base version), and by "Run workflow" on the Actions tab.
@@ -55,10 +56,11 @@ jobs:
           api-level: 34
           target: google_apis
           arch: x86_64
-          profile: pixel_8
+          profile: pixel_6
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -no-snapshot
-          script: ./gradlew :app:recordScreenshots
+          # Only the screenshots' tests: the security and compat ones are the compat workflow's, set up for them
+          script: ./gradlew :app:recordScreenshots -Pandroid.testInstrumentationRunnerArguments.package=tools.senko.materialdrain.screenshots
 
       - name: Keep the screenshots with the run
         if: always()
@@ -66,6 +68,17 @@ jobs:
         with:
           name: screenshots
           path: app/build/screenshots
+
+      # What failed, when a test did: the report (each test's error and stack trace) and the results, with the device's
+      # logcat for each test
+      - name: Keep the test reports with the run
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: |
+            app/build/reports/androidTests/connected
+            app/build/outputs/androidTest-results/connected
 
       - name: Put them on the website branch
         env:

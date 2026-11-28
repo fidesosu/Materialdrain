@@ -30,7 +30,7 @@ import java.util.concurrent.ConcurrentHashMap
 import tools.senko.materialdrain.ContentChanges
 import tools.senko.materialdrain.UiMessages
 import tools.senko.materialdrain.auth.SessionManager
-import tools.senko.materialdrain.files.filteredAndSorted
+import tools.senko.materialdrain.files.filteredAndSortedOf
 import tools.senko.materialdrain.provider.PIXELDRAIN_PROVIDER_ID
 import tools.senko.materialdrain.provider.ProviderConfigStore
 import tools.senko.materialdrain.provider.ProviderRegistry
@@ -52,6 +52,7 @@ import tools.senko.materialdrain.transfer.TransferSpeedTracker
 import tools.senko.materialdrain.transfer.estimateEtaSeconds
 import tools.senko.materialdrain.util.readContentUriInfo
 import tools.senko.materialdrain.R
+import androidx.annotation.PluralsRes
 
 private const val TAG_FS_VM = "FilesystemViewModel"
 /** How many folders are listed at once while indexing the folder tree: quick, without flooding the host. */
@@ -146,12 +147,19 @@ class FilesystemViewModel(
     contentChanges: ContentChanges
 ) : ViewModel() {
 
+    /** Said when Pixeldrain needs a login or an API key and has neither. */
+    private val apiKeyMissing: String get() = application.getString(R.string.browser_log_in_or_add_an)
+
     private val _uiState = MutableStateFlow(FilesystemUiState())
     val uiState: StateFlow<FilesystemUiState> = _uiState.asStateFlow()
 
     private val _displayedChildren = MutableStateFlow<List<StorageNode>>(emptyList())
     /** [FilesystemUiState.visibleChildren], filtered and sorted by the shared sort order. Folders always come first. */
     val displayedChildren: StateFlow<List<StorageNode>> = _displayedChildren.asStateFlow()
+
+    private val _displayedPath = MutableStateFlow("")
+    /** The folder [displayedChildren] are of: they come a moment after a folder is opened, as they're sorted first. */
+    val displayedPath: StateFlow<String> = _displayedPath.asStateFlow()
 
     private val _uploadProgress = MutableStateFlow<FilesystemUploadProgress?>(null)
     /**
@@ -171,6 +179,12 @@ class FilesystemViewModel(
     // The listings of the folders seen, by path: a search opened again (or from a folder already crawled) reuses them
     // instead of listing everything again. Of this tab's host only, and dropped whenever something may have changed
     private val folderCache = ConcurrentHashMap<String, List<StorageNode>>()
+
+    /** A folder as it was listed the last time: shown at once when it's opened again, while it's listed anew. */
+    private class ListedFolder(val children: List<StorageNode>, val canWrite: Boolean, val canDelete: Boolean)
+    // By path, of this tab's host; dropped with folderCache, whenever something may have changed
+    private val listedFolders = ConcurrentHashMap<String, ListedFolder>()
+    private var listingJob: Job? = null
     private val speedTracker = TransferSpeedTracker()
     private var nextTransferNumber = 0
 
@@ -240,13 +254,16 @@ class FilesystemViewModel(
 
         // Recomputes displayedChildren whenever the folder's contents, the filter, or the shared sorting changes
         viewModelScope.launch {
-            filteredAndSorted(
-                uiState.map { it.visibleChildren },
+            filteredAndSortedOf(
+                uiState.map { it.currentPath to it.visibleChildren },
                 uiState.map { it.filterQuery },
                 appSettings.sortField,
                 appSettings.sortAscending,
                 directoriesFirst = appSettings.foldersFirst
-            ).collect { sortedAndFiltered -> _displayedChildren.value = sortedAndFiltered }
+            ).collect { (path, sortedAndFiltered) ->
+                _displayedChildren.value = sortedAndFiltered
+                _displayedPath.value = path
+            }
         }
     }
 
@@ -281,7 +298,7 @@ class FilesystemViewModel(
                 hostName = provider.displayName,
                 apiKey = apiKey,
                 apiKeyMissingError = provider.kind == ProviderKind.PIXELDRAIN && apiKey.isBlank(),
-                errorMessage = if (provider.kind == ProviderKind.PIXELDRAIN && apiKey.isBlank()) API_KEY_MISSING else null,
+                errorMessage = if (provider.kind == ProviderKind.PIXELDRAIN && apiKey.isBlank()) apiKeyMissing else null,
                 canWrite = false,
                 canDelete = false
             )
@@ -299,7 +316,7 @@ class FilesystemViewModel(
         forgetFolderTree()
         val provider = provider()
         if (provider.kind == ProviderKind.PIXELDRAIN && sessionManager.currentApiKey().isBlank()) {
-            _uiState.update { it.copy(apiKeyMissingError = true, errorMessage = API_KEY_MISSING, isLoading = false, children = emptyList()) }
+            _uiState.update { it.copy(apiKeyMissingError = true, errorMessage = apiKeyMissing, isLoading = false, children = emptyList()) }
             return
         }
         fetchPathContent(uiState.value.currentPath)
@@ -331,8 +348,28 @@ class FilesystemViewModel(
         // Never above the tab's root (a folder saved before the root was set, a move's destination)
         val normalized = normalizePath(path, root).let { if (tabRoot.isEmpty() || isWithinRoot(it, root)) it else normalizePath(root, root) }
         ProviderLog.d("Filesystem", "listing '$normalized' on '${provider.displayName}' (${provider.kind})")
-        _uiState.update { it.copy(isLoading = true, errorMessage = null, apiKeyMissingError = false) }
-        viewModelScope.launch {
+        // Another folder is shown at once: as it was listed the last time, or empty (the screen's placeholder rows) until
+        // its listing comes, instead of the folder left staying on screen until then
+        val opening = normalized != normalizePath(_uiState.value.currentPath, root)
+        val known = if (opening) listedFolders[normalized] else null
+        _uiState.update {
+            if (!opening) it.copy(isLoading = true, errorMessage = null, apiKeyMissingError = false)
+            else it.copy(
+                isLoading = true,
+                errorMessage = null,
+                apiKeyMissingError = false,
+                currentPath = normalized,
+                pathSegments = generatePathSegments(normalized, provider),
+                children = known?.children.orEmpty(),
+                canWrite = known?.canWrite ?: it.canWrite,
+                canDelete = known?.canDelete ?: it.canDelete,
+                // A filter from the folder just left doesn't carry over into this one
+                filterQuery = ""
+            )
+        }
+        // A folder opened while another was still being listed: that one's listing would be of no use any more
+        listingJob?.cancel()
+        listingJob = viewModelScope.launch {
             when (val response = browse.list(normalized)) {
                 is ApiResponse.Success -> {
                     val sortedChildren = response.data.children.sortedWith(
@@ -340,6 +377,7 @@ class FilesystemViewModel(
                             .thenBy { it.name.lowercase() }
                     )
                     folderCache[normalized] = response.data.children
+                    listedFolders[normalized] = ListedFolder(sortedChildren, response.data.canWrite, response.data.canDelete)
                     appSettings.setFilesystemPath(pathKey, normalized)
                     _uiState.update {
                         it.copy(
@@ -471,6 +509,7 @@ class FilesystemViewModel(
         treeIndexJob = null
         _treeIndex.value = null
         folderCache.clear()
+        listedFolders.clear()
     }
 
     /** Stops indexing, keeping what was found and listed so far for the next search. */
@@ -522,7 +561,7 @@ class FilesystemViewModel(
 
     /** There is no endpoint to delete several nodes everywhere, so this deletes them one by one. */
     fun deleteEntries(entries: List<StorageNode>) {
-        runBulkModification(entries, "deleted") { browse, entry -> browse.delete(entry.ref.path, recursive = entry.isDirectory) }
+        runBulkModification(entries, R.plurals.filesystem_items_deleted) { browse, entry -> browse.delete(entry.ref.path, recursive = entry.isDirectory) }
     }
 
     private val _pendingMove = MutableStateFlow<List<StorageNode>>(emptyList())
@@ -553,7 +592,7 @@ class FilesystemViewModel(
 
     fun moveEntries(entries: List<StorageNode>, destinationDirectory: String) {
         val destination = normalizePath(destinationDirectory, rootPath(provider()))
-        runBulkModification(entries, "moved") { browse, entry ->
+        runBulkModification(entries, R.plurals.filesystem_items_moved) { browse, entry ->
             val source = entry.ref.path.trim('/')
             when {
                 destination == source || destination.startsWith("$source/") ->
@@ -567,7 +606,8 @@ class FilesystemViewModel(
 
     private fun runBulkModification(
         entries: List<StorageNode>,
-        pastTense: String,
+        /** "N items deleted." and the like, said of the ones which worked */
+        @PluralsRes doneMessage: Int,
         operation: suspend (browse: BrowseOps, entry: StorageNode) -> ApiResponse<Unit>
     ) {
         if (entries.isEmpty()) return
@@ -585,7 +625,7 @@ class FilesystemViewModel(
                 }
             }
             _uiState.update { it.copy(isModifying = false) }
-            if (succeeded > 0) messages.show(if (succeeded == 1) "1 item $pastTense." else "$succeeded items $pastTense.")
+            if (succeeded > 0) messages.show(application.resources.getQuantityString(doneMessage, succeeded, succeeded))
             if (failures.isNotEmpty()) {
                 messages.show(failures.take(3).joinToString("\n") + if (failures.size > 3) application.getString(R.string.filesystem_and_more_failed, failures.size - 3) else "", long = true)
             }
@@ -818,7 +858,6 @@ class FilesystemViewModel(
         }
 
     companion object {
-        private const val API_KEY_MISSING = "Log in or add an API key in Settings."
         /** The id of a host's Filesystem tab when its config gives it none (see ScreenConfig.tabId). */
         const val DEFAULT_TAB_ID = "filesystem"
     }

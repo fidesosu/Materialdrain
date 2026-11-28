@@ -1,5 +1,6 @@
 package tools.senko.materialdrain.upload
 
+import tools.senko.materialdrain.ui.LocalBottomInset
 import tools.senko.materialdrain.ui.theme.AppShapes
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -321,10 +322,9 @@ fun UploadScreenContent(
                         Text("${formatSize(effectiveSize)}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom=8.dp), textAlign = TextAlign.Center)
                     }
                 }
-                // Add Spacer at the end of the scrollable content if FAB is visible
-                if (isFabVisible) {
-                    Spacer(Modifier.height(fabHeight + 16.dp)) // 16.dp for extra margin
-                }
+                // Room at the end of the scrollable content for the FAB, when it's there (16.dp for extra margin), and
+                // for the navigation the page goes on under (see App's underNavigationBar)
+                Spacer(Modifier.height((if (isFabVisible) fabHeight + 16.dp else 0.dp) + LocalBottomInset.current))
             }
             DotScrollbar(state = scrollState)
         }
@@ -397,7 +397,7 @@ private fun UploadResultCard(fileId: String?) {
                 Text(stringResource(R.string.upload_upload_complete), style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 if (fileId != null) {
                     Text(
-                        stringResource(R.string.upload_pixeldrain_com_u, fileId),
+                        "pixeldrain.com/u/$fileId",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                         maxLines = 1,
@@ -418,7 +418,7 @@ private fun pixeldrainLink(fileId: String) = "https://pixeldrain.com/u/$fileId"
 
 private fun copyToClipboard(context: Context, text: String, toastMessage: String) {
     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    clipboard.setPrimaryClip(ClipData.newPlainText("Pixeldrain URL", text))
+    clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.upload_clip_label), text))
     Toast.makeText(context, toastMessage, Toast.LENGTH_SHORT).show()
 }
 
@@ -445,7 +445,7 @@ private fun QueuedFilesCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (doneCount > 0) "$doneCount of ${items.size} uploaded" else stringResource(R.string.upload_files_selected, items.size),
+                        text = if (doneCount > 0) stringResource(R.string.upload_done_of, doneCount, items.size) else stringResource(R.string.upload_files_selected, items.size),
                         style = MaterialTheme.typography.titleMedium
                     )
                     Text(

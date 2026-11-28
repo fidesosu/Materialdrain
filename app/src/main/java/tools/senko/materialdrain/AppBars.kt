@@ -8,7 +8,6 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -51,6 +50,7 @@ import tools.senko.materialdrain.ui.icons.filled.Cloud
 import tools.senko.materialdrain.upload.UploadUiState
 import tools.senko.materialdrain.settings.ui.rememberPreviewSettings
 import androidx.compose.ui.res.stringResource
+import tools.senko.materialdrain.R
 
 /**
  * The bar at the top of the app: the screen's title (or, on the browse screens, the host switcher over the middle of the
@@ -81,9 +81,7 @@ internal fun AppTopBar(
                         if (reduceMotion) {
                             fadeIn(animationSpec = tween(100)) togetherWith fadeOut(animationSpec = tween(100))
                         } else {
-                            (fadeIn(animationSpec = tween(220, delayMillis = 90)) +
-                                    slideInVertically(initialOffsetY = { it / 2 }, animationSpec = tween(220, delayMillis = 90)))
-                                .togetherWith(fadeOut(animationSpec = tween(90)))
+                            fadeIn(animationSpec = tween(220, delayMillis = 90)) togetherWith fadeOut(animationSpec = tween(90))
                         }
                     },
                     label = "topBarTitleAnimation"
@@ -161,7 +159,7 @@ internal fun ColumnScope.TransferBarSlot(
             bytesPerSecond = uploadUiState.uploadSpeedBytesPerSec,
             etaSeconds = uploadUiState.uploadEtaSeconds,
             label = uploadUiState.queuedItems.takeIf { it.isNotEmpty() }?.let { items ->
-                "${items.count { it.status == UploadItemStatus.DONE }} / ${items.size} files"
+                stringResource(R.string.app_files_done_of, items.count { it.status == UploadItemStatus.DONE }, items.size)
             }
         )
     } else null
@@ -172,7 +170,7 @@ internal fun ColumnScope.TransferBarSlot(
                 totalBytes = it.totalBytes,
                 bytesPerSecond = it.bytesPerSecond,
                 etaSeconds = it.etaSeconds,
-                label = "${it.currentIndex} / ${it.totalFiles} files"
+                label = stringResource(R.string.app_files_done_of, it.currentIndex, it.totalFiles)
             )
         }
         else -> downloads.batch?.takeIf {

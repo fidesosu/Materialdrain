@@ -90,6 +90,7 @@ import tools.senko.materialdrain.settings.ui.settingsCatalog
 import tools.senko.materialdrain.files.key
 import tools.senko.materialdrain.ui.LocalBlurredBackdrop
 import tools.senko.materialdrain.ui.LocalBottomInset
+import tools.senko.materialdrain.ui.LocalScreenSliding
 import tools.senko.materialdrain.browser.ScreenAction
 import tools.senko.materialdrain.browser.ViewChoice
 import tools.senko.materialdrain.browser.ScreenMenuEntries
@@ -116,6 +117,8 @@ import tools.senko.materialdrain.ui.components.AppSnackbarHost
 import tools.senko.materialdrain.ui.components.CenteredTextMessage
 import tools.senko.materialdrain.ui.components.snackbarMotion
 import tools.senko.materialdrain.update.UpdateSheet
+import tools.senko.materialdrain.update.UpdateChange
+import androidx.compose.runtime.produceState
 import tools.senko.materialdrain.update.WhatsNewSheet
 import tools.senko.materialdrain.upload.UploadItemStatus
 import tools.senko.materialdrain.upload.UploadScreenContent
@@ -768,19 +771,22 @@ fun MaterialdrainScreen() {
                 // A page sliding out keeps its own host and tab, so it goes on showing what it showed (and its browser)
                 val targetScreen = shown.screen
                 val targetTab = shown.tab
-                // Without the app's bottom bar, the file screens and the details go on under the system's navigation bar
-                // (the lists add room for it after their last item, see LocalBottomInset) instead of being cut off above it.
-                // The upload and settings screens keep their buttons clear of it.
+                // Without the app's bottom bar, every screen goes on under the system's navigation bar instead of being cut
+                // off above it, and with swipe navigation under its row of dots too, which only draws a pill around them (see
+                // TabStrip): each adds room for them after the end of its page (see LocalBottomInset). The app's bottom bar
+                // draws its own background down under the system's bar, so with it the screens stop above it
                 val bottomBarShown = !useRail && targetScreen != Screen.FileDetail && navBarOrder.size > 1
-                val goesUnderBars = targetScreen in setOf(Screen.FileDetail, Screen.Files, Screen.Lists, Screen.Filesystem)
-                val underNavigationBar = !bottomBarShown && goesUnderBars
+                val underNavigationBar = !bottomBarShown || gestureNav
                 // The miniplayer floats over those screens, so what's behind it shows while it's swiped away; they still
                 // add room for it after their last item, so nothing stays out of reach under it
                 val bottomPadding = paddingValues.calculateBottomPadding()
-                val behindMiniPlayer = if (goesUnderBars) miniPlayerHeightDp.coerceAtMost(bottomPadding) else 0.dp
+                val behindMiniPlayer = miniPlayerHeightDp.coerceAtMost(bottomPadding)
                 val layoutDirection = LocalLayoutDirection.current
+                // Still before its first frame too, when the slide has been set but hasn't started yet
+                val screenSliding = transition.isRunning || transition.currentState != transition.targetState
                 CompositionLocalProvider(
-                    LocalBottomInset provides if (underNavigationBar) bottomPadding else behindMiniPlayer
+                    LocalBottomInset provides if (underNavigationBar) bottomPadding else behindMiniPlayer,
+                    LocalScreenSliding provides screenSliding
                 ) {
                 Box(
                     modifier = Modifier
@@ -833,6 +839,7 @@ fun MaterialdrainScreen() {
                                     Screen.Lists -> if (listOpened) listContentsListState else listsListState
                                     else -> filesystemListStates.of("${shown.hostId}:${targetTab?.id}")
                                 },
+                                folderScrollState = { path -> filesystemListStates.of("${shown.hostId}:${targetTab?.id}:$path") },
                                 onFileSelected = { navigateTo(Screen.FileDetail) },
                                 fabHeight = fabHeightDp,
                                 isFabVisible = isFabVisible,
@@ -943,7 +950,9 @@ fun MaterialdrainScreen() {
         val updates = appContainer.appUpdates
         // What this version brought, once after an update (see AppUpdates.checkWhatsNew)
         updates.whatsNew.collectAsState().value?.let { changes ->
-            WhatsNewSheet(updates.installed.versionName, changes, onClose = { updates.dismissWhatsNew() })
+            // The changes this build came with, for the full sheet: every build's, not only the new ones
+            val history by produceState(emptyList<UpdateChange>(), updates) { value = updates.bundledChanges() }
+            WhatsNewSheet(updates.installed, changes, history, onClose = { updates.dismissWhatsNew() })
         }
         updates.offered.collectAsState().value?.let { update ->
             UpdateSheet(
@@ -952,7 +961,8 @@ fun MaterialdrainScreen() {
                 download = updates.download.collectAsState().value,
                 onUpdate = { updates.install(update) },
                 onLater = { updates.dismiss() },
-                onSkip = { updates.skip(update) }
+                onSkip = { updates.skip(update) },
+                onInstallRelease = { name -> updates.installRelease(name, update.changes) }
             )
         }
     }

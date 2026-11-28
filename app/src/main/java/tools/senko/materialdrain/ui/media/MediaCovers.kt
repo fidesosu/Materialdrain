@@ -6,17 +6,21 @@ import android.graphics.ImageDecoder
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.util.Log
-import coil.ImageLoader
-import coil.decode.DataSource
-import coil.decode.ImageSource
-import coil.fetch.FetchResult
-import coil.fetch.Fetcher
-import coil.fetch.SourceResult
-import coil.request.Options
+import coil3.Extras
+import coil3.ImageLoader
+import coil3.decode.DataSource
+import coil3.decode.ImageSource
+import coil3.fetch.FetchResult
+import coil3.fetch.Fetcher
+import coil3.fetch.SourceFetchResult
+import coil3.network.httpHeaders
+import coil3.request.Options
+import coil3.toAndroidUri
+import coil3.toUri
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import okhttp3.Headers.Companion.toHeaders
 import okio.Buffer
+import okio.FileSystem
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.nio.ByteBuffer
@@ -53,6 +57,13 @@ object MediaCovers {
 
     /** But never further in than this, so a long video doesn't need a read from deep inside it. */
     private const val FRAME_AT_MOST_US = 30_000_000L
+
+    /**
+     * The most of a video read for its thumbnail's frame. Usually a few hundred KB do (the header, the index and a key
+     * frame), but a video with its index at the end of a long file, or big key frames, could take much more of the
+     * host's transfer, which Pixeldrain counts; then the host's own thumbnail stands in.
+     */
+    private const val MAX_FRAME_READ_BYTES = 4L * 1024 * 1024
 
     /** Reading a thumbnail takes a decoder and a few requests to the host: only a couple at once. */
     private val permits = Semaphore(2)
@@ -91,9 +102,9 @@ object MediaCovers {
             .build().toString()
 
     /** Loads `audiocover://` thumbnails for Coil. Added to the app's image loader by AppContainer. */
-    class Factory(private val context: Context) : Fetcher.Factory<Uri> {
-        override fun create(data: Uri, options: Options, imageLoader: ImageLoader): Fetcher? =
-            if (data.scheme == SCHEME) CoverFetcher(context.applicationContext, data, options, imageLoader) else null
+    class Factory(private val context: Context) : Fetcher.Factory<coil3.Uri> {
+        override fun create(data: coil3.Uri, options: Options, imageLoader: ImageLoader): Fetcher? =
+            if (data.scheme == SCHEME) CoverFetcher(context.applicationContext, data.toAndroidUri(), options, imageLoader) else null
     }
 
     private class CoverFetcher(
@@ -110,13 +121,13 @@ object MediaCovers {
             val px = data.getQueryParameter("px")?.toIntOrNull()?.takeIf { !video }?.coerceIn(COVER_PX, LARGE_COVER_PX) ?: COVER_PX
             val cover = coverOf(src, data.getQueryParameter("v").orEmpty(), px)
             if (cover != null) {
-                return SourceResult(ImageSource(Buffer().write(cover), context), mimeType = null, dataSource = DataSource.DISK)
+                return SourceFetchResult(ImageSource(Buffer().write(cover), FileSystem.SYSTEM), mimeType = null, dataSource = DataSource.DISK)
             }
             // Nothing in the file: the host's own thumbnail, fetched as any other, with the login it needs. Without one,
             // the load fails, and the file's tile underneath stays (see FileIcon)
             val fallback = data.getQueryParameter("fallback") ?: throw NoCoverException()
-            val fallbackOptions = options.copy(headers = HostRequestAuth.headersFor(fallback).toHeaders())
-            val fetcher = imageLoader.components.newFetcher(Uri.parse(fallback), fallbackOptions, imageLoader)?.first ?: return null
+            val fallbackOptions = options.copy(extras = options.extras.newBuilder().set(Extras.Key.httpHeaders, hostHeaders(fallback)).build())
+            val fetcher = imageLoader.components.newFetcher(fallback.toUri(), fallbackOptions, imageLoader)?.first ?: return null
             return fetcher.fetch()
         }
 
@@ -163,9 +174,10 @@ object MediaCovers {
         /**
          * Reads a frame of the video at [src] over the network, the nearest key frame to a tenth of the way in (see
          * [FRAME_AT_FRACTION]): a key frame decodes on its own, so only the ranges around it are fetched. Some videos give
-         * nothing for that (a very short one, an odd index); then the key frame before it, then the very first frame.
+         * nothing for that (a very short one, an odd index); then the key frame before it, then the very first frame. One
+         * which would take more than [MAX_FRAME_READ_BYTES] of the host's transfer has none (the host's thumbnail stands in).
          */
-        private fun readFrame(src: String): Read = withRetriever(src) { retriever ->
+        private fun readFrame(src: String): Read = withRetriever(src, MAX_FRAME_READ_BYTES) { retriever ->
             val durationUs = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.times(1000)
             val atUs = durationUs?.let { (it * FRAME_AT_FRACTION).toLong().coerceAtMost(FRAME_AT_MOST_US) } ?: 0L
             val frame = retriever.getScaledFrameAtTime(atUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, COVER_PX, COVER_PX)
@@ -176,15 +188,18 @@ object MediaCovers {
             frame?.let { jpeg(it) }
         }
 
-        private fun withRetriever(src: String, read: (MediaMetadataRetriever) -> ByteArray?): Read {
+        private fun withRetriever(src: String, maxBytes: Long = Long.MAX_VALUE, read: (MediaMetadataRetriever) -> ByteArray?): Read {
             val retriever = MediaMetadataRetriever()
+            var source: HttpMediaDataSource? = null
             return try {
-                retriever.setHostDataSource(src)
+                source = retriever.setHostDataSource(src, maxBytes)
+                // What's read past the most fails, which the retriever takes as there being no frame: so it's remembered
                 read(retriever)?.let { Read.Found(it) } ?: Read.Nothing
             } catch (e: Exception) {
                 Log.w(TAG, "nothing read from $src: ${e.message}")
                 Read.Failed
             } finally {
+                source?.let { Log.d(TAG, "${if (video) "frame" else "cover"} read with ${it.fetchedBytes / 1024} KB of $src") }
                 retriever.release()
             }
         }
@@ -197,8 +212,8 @@ object MediaCovers {
         data object Failed : Read
     }
 
-    /** [bytes] scaled down to [px] and encoded as a JPEG. */
-    private fun scaled(bytes: ByteArray, px: Int = COVER_PX): ByteArray {
+    /** [bytes] (a picture, e.g. a song's cover) scaled down to [px] and encoded as a JPEG. */
+    internal fun scaled(bytes: ByteArray, px: Int = COVER_PX): ByteArray {
         val bitmap = ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
             val longest = maxOf(info.size.width, info.size.height)
             if (longest > px) {

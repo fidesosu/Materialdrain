@@ -47,6 +47,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import androidx.compose.runtime.rememberCoroutineScope
+import tools.senko.materialdrain.defaultTextUploadName
+import tools.senko.materialdrain.textUploadFile
+import tools.senko.materialdrain.ui.components.TextUploadDialog
+import tools.senko.materialdrain.ui.icons.filled.Description
 import tools.senko.materialdrain.files.FileActionDialogs
 import tools.senko.materialdrain.files.FileActionRequest
 import tools.senko.materialdrain.files.FileInfoViewModel
@@ -74,7 +82,6 @@ import androidx.compose.ui.res.stringResource
 import tools.senko.materialdrain.R
 import android.content.res.Resources
 
-private const val LOADING_INDICATOR_DELAY_MS = 400L
 private const val LOADING_START_GRACE_MS = 1500L
 
 /** Which of the three views of the account the browser shows; the screen is the same for each, only what it lists and offers differs. */
@@ -105,6 +112,8 @@ fun BrowserScreen(
     onDismissSearchModal: () -> Unit = {},
     onFileSelected: () -> Unit,
     scrollState: LazyListState,
+    /** The scroll position of each folder of the filesystem, by its path; without it, [scrollState] for all of them */
+    folderScrollState: ((path: String) -> LazyListState)? = null,
     fabHeight: Dp,
     isFabVisible: Boolean,
     onSelectingChange: (Boolean) -> Unit,
@@ -131,6 +140,7 @@ fun BrowserScreen(
     val res = LocalResources.current
     val fsState by filesystemViewModel.uiState.collectAsState()
     val fsDisplayedChildren by filesystemViewModel.displayedChildren.collectAsState()
+    val fsDisplayedPath by filesystemViewModel.displayedPath.collectAsState()
     val fileState by fileInfoViewModel.uiState.collectAsState()
     val displayedFiles by fileInfoViewModel.displayedFiles.collectAsState()
     val listState by listViewModel.uiState.collectAsState()
@@ -149,11 +159,19 @@ fun BrowserScreen(
     val sortAscending by appSettings.sortAscending.collectAsState()
     val foldersFirst by appSettings.foldersFirst.collectAsState()
 
+    // A folder just opened, before its files come back sorted (a moment later, off the main thread): sorted here at once,
+    // so the screen goes to it with the path instead of the folder left staying a moment longer. Opening one clears the
+    // filter, so there's nothing to filter
+    val fsCaughtUp = fsDisplayedPath == fsState.currentPath
+    val fsJustOpened = remember(fsCaughtUp, fsState.currentPath, fsState.visibleChildren, sortField, sortAscending, foldersFirst) {
+        if (fsCaughtUp) null else fsState.visibleChildren.sortedWith(fileComparator(sortField, sortAscending, foldersFirst))
+    }
+
     // The lists as folders, sorted again only when the lists change
     val listFolders = remember(listState.lists) { listState.lists.sortedBy { it.title.lowercase() }.map { it.asFolder() } }
     // What this mode lists, and how it loads and fails
     val entries: List<StorageNode> = when (mode) {
-        BrowserMode.FILESYSTEM -> fsDisplayedChildren
+        BrowserMode.FILESYSTEM -> fsJustOpened ?: fsDisplayedChildren
         BrowserMode.FILES -> displayedFiles
         BrowserMode.LISTS -> if (openedList == null) listFolders else listDisplayedFiles
     }
@@ -183,6 +201,22 @@ fun BrowserScreen(
         BrowserMode.FILES -> { { fileInfoViewModel.fetchUserFiles() } }
         BrowserMode.LISTS -> if (openedList == null) { { listViewModel.fetchUserLists() } } else { { listViewModel.refreshOpenedList() } }
     }
+    // What the body shows (a folder, a list, the lists, the files) and how deep it is, for the slide between them: into a
+    // folder from the right, back up from the left (see BrowserContent)
+    val pageKey = when (mode) {
+        BrowserMode.FILESYSTEM -> "folder:" + fsState.currentPath.trim('/')
+        BrowserMode.LISTS -> "list:" + openedList?.id.orEmpty()
+        BrowserMode.FILES -> "files"
+    }
+    val pageDepth = when (mode) {
+        BrowserMode.FILESYSTEM -> fsState.pathSegments.size
+        BrowserMode.LISTS -> if (openedList != null) 1 else 0
+        BrowserMode.FILES -> 0
+    }
+    // Each folder keeps its own scroll position, so going back up is where the folder above was left
+    val scrollStateOf: (String) -> LazyListState = { key ->
+        if (mode == BrowserMode.FILESYSTEM && folderScrollState != null) folderScrollState(key.removePrefix("folder:")) else scrollState
+    }
     // Only the filesystem can be changed here; the files of a list can be removed from it when the list allows
     val canWriteFs = mode == BrowserMode.FILESYSTEM && fsState.canWrite && ProviderCapability.RENAME !in disabledCapabilities
     val canUploadFs = ProviderCapability.UPLOAD !in disabledCapabilities
@@ -190,9 +224,8 @@ fun BrowserScreen(
     val canDelete = ProviderCapability.DELETE !in disabledCapabilities
     val listCanEdit = openedList?.canEdit == true
 
-    // Folders usually load within a fraction of a second, so the loading indicator only appears when it takes longer
-    // (or right away when the user pulls to refresh)
-    var showLoadingIndicator by remember { mutableStateOf(false) }
+    // The circle only when the user pulls to refresh: what's shown is listed again quietly, and a folder or list with
+    // nothing to show yet has its placeholder rows (see BrowserContent)
     var userRefreshing by remember { mutableStateOf(false) }
     val isLoadingNow by rememberUpdatedState(isLoading)
     // The keys shown right before a refresh, so the list can tell whether it came back with something new. Null
@@ -205,13 +238,7 @@ fun BrowserScreen(
         refresh()
     }
     LaunchedEffect(isLoading) {
-        if (isLoading) {
-            delay(LOADING_INDICATOR_DELAY_MS)
-            showLoadingIndicator = true
-        } else {
-            showLoadingIndicator = false
-            userRefreshing = false
-        }
+        if (!isLoading) userRefreshing = false
     }
     LaunchedEffect(userRefreshing) {
         // A refresh which never started loading (e.g. missing API key) must not leave the indicator stuck
@@ -249,12 +276,15 @@ fun BrowserScreen(
     LaunchedEffect(entries) {
         val before = keysBeforeRefresh ?: return@LaunchedEffect
         keysBeforeRefresh = null
-        if (entries.any { it.key !in before }) scrollState.scrollToItem(0)
+        if (entries.any { it.key !in before }) scrollStateOf(pageKey).scrollToItem(0)
     }
 
     // Filesystem dialogs
     var showNewFolderDialog by remember { mutableStateOf(false) }
     var showImportDialog by remember { mutableStateOf(false) }
+    // The ⋮ menu's "Upload text" (Files and Filesystem): the text goes up as a .txt file, the way picked files do
+    var showTextUploadDialog by remember { mutableStateOf(false) }
+    val textUploadScope = rememberCoroutineScope()
     var entryToRename by remember { mutableStateOf<StorageNode?>(null) }
     var entryToDelete by remember { mutableStateOf<StorageNode?>(null) }
     var showBulkDelete by remember { mutableStateOf(false) }
@@ -313,6 +343,24 @@ fun BrowserScreen(
     }
 
     // ---- Dialogs ----
+    if (showTextUploadDialog) {
+        TextUploadDialog(
+            defaultName = remember { defaultTextUploadName().removeSuffix(".txt") },
+            onConfirm = { name, text ->
+                showTextUploadDialog = false
+                val uploadMode = mode
+                textUploadScope.launch {
+                    val uri = withContext(Dispatchers.IO) { textUploadFile(context, text, name) }
+                    when (uploadMode) {
+                        BrowserMode.FILESYSTEM -> filesystemViewModel.onFilesPickedForUpload(listOf(uri), context)
+                        BrowserMode.FILES -> onUploadFiles?.invoke(listOf(uri))
+                        else -> {}
+                    }
+                }
+            },
+            onDismiss = { showTextUploadDialog = false }
+        )
+    }
     if (showNewFolderDialog) {
         TextInputDialog(
             title = stringResource(R.string.browser_new_folder),
@@ -499,7 +547,7 @@ fun BrowserScreen(
             songs.forEach { player.addToQueue(it, placeholderArt) }
             messages.show(
                 when {
-                    wasEmpty -> res.getString(R.string.browser_playing, songs.first().title) + if (songs.size > 1) " and ${songs.size - 1} more" else ""
+                    wasEmpty -> res.getString(R.string.browser_playing, songs.first().title) + if (songs.size > 1) res.getQuantityString(R.plurals.common_and_more, songs.size - 1, songs.size - 1) else ""
                     songs.size == 1 -> res.getString(R.string.browser_added_to_the_queue)
                     else -> res.getString(R.string.browser_added_songs_to_the_queue, songs.size)
                 }
@@ -590,9 +638,13 @@ fun BrowserScreen(
         // The Files screen's upload, as the Filesystem's: new files of the host
         if (mode == BrowserMode.FILES && onUploadFiles != null) {
             add(ScreenAction(Icons.Filled.Upload, stringResource(R.string.upload_upload)) { filesUploadLauncher.launch("*/*") })
+            add(ScreenAction(Icons.Filled.Description, stringResource(R.string.browser_upload_text)) { showTextUploadDialog = true })
         }
         if (mode == BrowserMode.FILESYSTEM && fsState.canWrite) {
-            if (canUploadFs) add(ScreenAction(Icons.Filled.Upload, stringResource(R.string.upload_upload), enabled = !fsState.isModifying && fsUploadStatus == null) { filesystemUploadLauncher.launch("*/*") })
+            if (canUploadFs) {
+                add(ScreenAction(Icons.Filled.Upload, stringResource(R.string.upload_upload), enabled = !fsState.isModifying && fsUploadStatus == null) { filesystemUploadLauncher.launch("*/*") })
+                add(ScreenAction(Icons.Filled.Description, stringResource(R.string.browser_upload_text), enabled = !fsState.isModifying && fsUploadStatus == null) { showTextUploadDialog = true })
+            }
             if (canMkdirFs) add(ScreenAction(Icons.Filled.CreateNewFolder, stringResource(R.string.browser_new_folder), enabled = !fsState.isModifying) { showNewFolderDialog = true })
             if (fsState.canImport) add(ScreenAction(Icons.Filled.Link, stringResource(R.string.browser_import_files_by_id), enabled = !fsState.isModifying) { showImportDialog = true })
         }
@@ -653,7 +705,7 @@ fun BrowserScreen(
                 else ownLook?.copy(subfolders = false)
             )
         },
-        inheritedFrom = inheritedPath?.let { path -> if (path.isEmpty()) "the top folder" else path.substringAfterLast('/') },
+        inheritedFrom = inheritedPath?.let { path -> if (path.isEmpty()) res.getString(R.string.browser_the_top_folder) else path.substringAfterLast('/') },
         smart = listLayout == ListLayout.SMART
     )
     val currentOnViewChange by rememberUpdatedState(onViewChange)
@@ -673,9 +725,11 @@ fun BrowserScreen(
         mode = mode,
         entries = entries,
         isLoading = isLoading,
-        // Not over the placeholders of a list still empty (see PlaceholderList), which say it already
-        refreshing = userRefreshing || (showLoadingIndicator && entries.isNotEmpty()),
-        showLoadingIndicator = showLoadingIndicator,
+        // Only a pull: a folder or list loading by itself shows its placeholder rows, or the files it had (see PlaceholderList)
+        refreshing = userRefreshing,
+        pageKey = pageKey,
+        pageDepth = pageDepth,
+        scrollStateFor = scrollStateOf,
         onRefresh = {
             userRefreshing = true
             triggerRefresh()
@@ -750,7 +804,6 @@ fun BrowserScreen(
                 }
             }
         ),
-        scrollState = scrollState,
         fabHeight = fabHeight,
         isFabVisible = isFabVisible,
         destinationBar = destinationBar

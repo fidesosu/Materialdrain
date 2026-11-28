@@ -36,13 +36,36 @@ sealed interface PendingOpen {
  * [text] shared from another app (see PendingOpen.Text), as a text file to upload: written to the cache, to wait for its
  * place as shared files do (see SharedUploadBar). The ones of shares over a day old go then, long uploaded or dropped.
  */
-fun sharedTextFile(context: Context, text: String): Uri {
-    val dir = File(context.cacheDir, "shared_text").apply { mkdirs() }
+fun sharedTextFile(context: Context, text: String): Uri = textUploadFile(context, text)
+
+/**
+ * [text] as a text file to upload, written to the cache: shared text (see [sharedTextFile]) and the ⋮ menu's "Upload text".
+ * [name] is the file's name, with ".txt" added unless it already ends in it; a blank or null one becomes text_<time>.txt.
+ * Each file has a folder of its own, so two with the same name can't overwrite each other before they're read; the
+ * file's name stays the last segment of the URI, which the uploads take as its name. The ones over a day old go then,
+ * long uploaded or dropped.
+ */
+fun textUploadFile(context: Context, text: String, name: String? = null): Uri {
+    val root = File(context.cacheDir, "shared_text").apply { mkdirs() }
     val dayAgo = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
-    dir.listFiles()?.filter { it.lastModified() < dayAgo }?.forEach { it.delete() }
-    val stamp = SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())
-    return Uri.fromFile(File(dir, "text_$stamp.txt").apply { writeText(text) })
+    root.listFiles()?.filter { it.lastModified() < dayAgo }?.forEach { it.deleteRecursively() }
+    val fileName = textUploadName(name)
+    var dir = File(root, System.currentTimeMillis().toString())
+    while (dir.exists()) dir = File(root, (dir.name.toLong() + 1).toString())
+    dir.mkdirs()
+    return Uri.fromFile(File(dir, fileName).apply { writeText(text) })
 }
+
+/** The file name [textUploadFile] gives [name]: trimmed, without slashes, ending in ".txt"; text_<time>.txt for a blank one. */
+fun textUploadName(name: String?): String {
+    val trimmed = name?.trim()?.replace('/', '_')?.replace('\\', '_').orEmpty()
+    if (trimmed.isEmpty()) return defaultTextUploadName()
+    return if (trimmed.endsWith(".txt", ignoreCase = true)) trimmed else "$trimmed.txt"
+}
+
+/** The name of a text upload not given one: text_<time>.txt. */
+fun defaultTextUploadName(): String =
+    "text_${SimpleDateFormat("yyyy-MM-dd_HH-mm-ss", Locale.US).format(Date())}.txt"
 
 private val PIXELDRAIN_HOSTS = setOf("pixeldrain.com", "www.pixeldrain.com", "pixeldrain.net", "www.pixeldrain.net")
 

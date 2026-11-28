@@ -169,7 +169,7 @@ class ConfigSchema(private val resources: Resources) {
         FieldSpec("method", resources.getString(R.string.settings_method), resources.getString(R.string.settings_the_http_method_of_the), kind = methodChoice, required = true, default = str("GET")),
         FieldSpec(
             "path", resources.getString(R.string.settings_path),
-            "Added to the base address, or a full https:// address." + (placeholders?.let { resources.getString(R.string.settings_can_use, it) } ?: ""),
+            resources.getString(R.string.settings_path_added_to_base) + (placeholders?.let { resources.getString(R.string.settings_can_use, it) } ?: ""),
             required = true, placeholder = "/files/{id}"
         ),
         FieldSpec("body", resources.getString(R.string.settings_body), resources.getString(R.string.settings_what_s_sent_with_the), kind = bodyChoice, default = str("RAW")),
@@ -203,8 +203,8 @@ class ConfigSchema(private val resources: Resources) {
             "listing_map", resources.getString(R.string.settings_listing_fields), resources.getString(R.string.settings_values_of_the_listing_as),
             kind = FieldKind.KeyValues(
                 listOf(
-                    Suggestion("can_write", resources.getString(R.string.settings_a_folder_can_be_changed), resources.getString(R.string.settings_permissions_write)),
-                    Suggestion("can_delete", resources.getString(R.string.settings_a_folder_s_files_can), resources.getString(R.string.settings_permissions_delete)),
+                    Suggestion("can_write", resources.getString(R.string.settings_a_folder_can_be_changed), "$.permissions.write"),
+                    Suggestion("can_delete", resources.getString(R.string.settings_a_folder_s_files_can), "$.permissions.delete"),
                     Suggestion("title", resources.getString(R.string.settings_a_list_s_title), "$.title"),
                     Suggestion("can_edit", resources.getString(R.string.settings_a_list_can_be_changed), "$.can_edit")
                 ),

@@ -88,8 +88,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import tools.senko.materialdrain.auth.ApiKeySource
 import tools.senko.materialdrain.provider.pixeldrain.internal.UserInfo
-import tools.senko.materialdrain.ui.components.NumberOdometer
-import tools.senko.materialdrain.ui.components.OdometerText
+import tools.senko.materialdrain.ui.components.FadeText
 import tools.senko.materialdrain.util.formatSize
 import tools.senko.materialdrain.util.parseDateTime
 import java.text.NumberFormat
@@ -101,6 +100,7 @@ import java.util.Currency
 import java.util.Locale
 import androidx.compose.ui.res.stringResource
 import tools.senko.materialdrain.R
+import androidx.compose.ui.res.pluralStringResource
 
 /** Where pixeldrain lets the password, two-factor authentication, the e-mail addresses and deleting the account be changed. */
 internal const val WEBSITE_SETTINGS_URL = "https://pixeldrain.com/user/settings"
@@ -382,7 +382,7 @@ internal fun SettingsEnvironment.AccountTile(onOpen: () -> Unit) {
             Spacer(Modifier.height(8.dp))
             val numbers = NumberFormat.getIntegerInstance()
             Text(
-                "${numbers.format(user.fileCount)} files · ${formatEuro(user.balanceMicroEur)} credit",
+                pluralStringResource(R.plurals.settings_files_and_credit, user.fileCount.toInt(), numbers.format(user.fileCount), formatEuro(user.balanceMicroEur)),
                 style = MaterialTheme.typography.labelMedium,
                 color = colors.onSurfaceVariant,
                 maxLines = 1,
@@ -512,7 +512,7 @@ private fun RowScope.CountTile(icon: ImageVector, value: String, label: String) 
     ) {
         Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
         Spacer(Modifier.height(6.dp))
-        OdometerText(value, style = MaterialTheme.typography.titleMedium, spec = NumberOdometer)
+        FadeText(value, style = MaterialTheme.typography.titleMedium)
         Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
