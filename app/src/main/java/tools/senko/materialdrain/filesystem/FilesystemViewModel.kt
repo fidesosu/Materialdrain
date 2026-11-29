@@ -63,8 +63,11 @@ const val FILESYSTEM_ROOT_PATH = "me"
 
 data class FilesystemUiState(
     val hostName: String = "",
-    val isLoading: Boolean = false,
+    // Loading from the start: until the tab is first shown and lists its folder, it has nothing to show, which isn't empty
+    val isLoading: Boolean = true,
     val currentPath: String = "",
+    /** Whether [currentPath] was opened by the user (a folder, a crumb, up): only those slide in, see BrowserContent */
+    val openedByUser: Boolean = false,
     val pathSegments: List<PathSegment> = emptyList(), // Name and full path for breadcrumbs
     val children: List<StorageNode> = emptyList(),
     val canWrite: Boolean = false,
@@ -299,6 +302,7 @@ class FilesystemViewModel(
                 apiKey = apiKey,
                 apiKeyMissingError = provider.kind == ProviderKind.PIXELDRAIN && apiKey.isBlank(),
                 errorMessage = if (provider.kind == ProviderKind.PIXELDRAIN && apiKey.isBlank()) apiKeyMissing else null,
+                isLoading = if (provider.kind == ProviderKind.PIXELDRAIN && apiKey.isBlank()) false else it.isLoading,
                 canWrite = false,
                 canDelete = false
             )
@@ -338,7 +342,7 @@ class FilesystemViewModel(
         return if (root.isEmpty()) listOf(PathSegment(provider.rootName, "")) + segments else segments
     }
 
-    fun fetchPathContent(path: String, fallbackToRoot: Boolean = false) {
+    fun fetchPathContent(path: String, fallbackToRoot: Boolean = false, byUser: Boolean = false) {
         val provider = provider()
         val browse = provider.browse ?: run {
             _uiState.update { it.copy(isLoading = false, errorMessage = application.getString(R.string.filesystem_this_host_can_t_browse)) }
@@ -359,6 +363,7 @@ class FilesystemViewModel(
                 errorMessage = null,
                 apiKeyMissingError = false,
                 currentPath = normalized,
+                openedByUser = byUser,
                 pathSegments = generatePathSegments(normalized, provider),
                 children = known?.children.orEmpty(),
                 canWrite = known?.canWrite ?: it.canWrite,
@@ -410,11 +415,11 @@ class FilesystemViewModel(
     fun thumbnailFor(node: StorageNode): String? = provider().thumbnailUrl(node)
 
     fun navigateToChild(node: StorageNode) {
-        if (node.isDirectory) fetchPathContent(node.ref.path)
+        if (node.isDirectory) fetchPathContent(node.ref.path, byUser = true)
     }
 
     fun navigateToPathSegment(segment: PathSegment) {
-        fetchPathContent(segment.fullPath)
+        fetchPathContent(segment.fullPath, byUser = true)
     }
 
     /** The folder above the current one, or null when the current one is the top of the host. */
@@ -435,7 +440,7 @@ class FilesystemViewModel(
             Log.d(TAG_FS_VM, "Already at root. Cannot navigate to parent.")
             return false
         }
-        fetchPathContent(parent)
+        fetchPathContent(parent, byUser = true)
         return true
     }
 

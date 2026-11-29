@@ -162,7 +162,10 @@ fun BrowserScreen(
     // A folder just opened, before its files come back sorted (a moment later, off the main thread): sorted here at once,
     // so the screen goes to it with the path instead of the folder left staying a moment longer. Opening one clears the
     // filter, so there's nothing to filter
-    val fsCaughtUp = fsDisplayedPath == fsState.currentPath
+    // Also while a folder's listing has come but not yet sorted (its files still the empty ones it had while it loaded),
+    // which would otherwise show it as empty for a moment
+    val fsCaughtUp = fsDisplayedPath == fsState.currentPath &&
+        !(fsDisplayedChildren.isEmpty() && fsState.visibleChildren.isNotEmpty() && fsState.filterQuery.isEmpty())
     val fsJustOpened = remember(fsCaughtUp, fsState.currentPath, fsState.visibleChildren, sortField, sortAscending, foldersFirst) {
         if (fsCaughtUp) null else fsState.visibleChildren.sortedWith(fileComparator(sortField, sortAscending, foldersFirst))
     }
@@ -213,6 +216,9 @@ fun BrowserScreen(
         BrowserMode.LISTS -> if (openedList != null) 1 else 0
         BrowserMode.FILES -> 0
     }
+    // Only a folder the user opened slides in: not the one the tab opens by itself (its first load, a reload, the top
+    // folder when the saved one is gone), which would slide in again after the tab already has
+    val pageSlides = mode != BrowserMode.FILESYSTEM || fsState.openedByUser
     // Each folder keeps its own scroll position, so going back up is where the folder above was left
     val scrollStateOf: (String) -> LazyListState = { key ->
         if (mode == BrowserMode.FILESYSTEM && folderScrollState != null) folderScrollState(key.removePrefix("folder:")) else scrollState
@@ -728,6 +734,7 @@ fun BrowserScreen(
         // Only a pull: a folder or list loading by itself shows its placeholder rows, or the files it had (see PlaceholderList)
         refreshing = userRefreshing,
         pageKey = pageKey,
+        pageSlides = pageSlides,
         pageDepth = pageDepth,
         scrollStateFor = scrollStateOf,
         onRefresh = {

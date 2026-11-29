@@ -1,6 +1,8 @@
 package tools.senko.materialdrain.browser
 
 import tools.senko.materialdrain.ui.LocalListLook
+import tools.senko.materialdrain.ui.ListLook
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -120,6 +122,8 @@ fun BrowserContent(
     /** What's shown (a folder, a list), and how deep it is: another one slides in, see the body */
     pageKey: String = mode.name,
     pageDepth: Int = 0,
+    /** Whether a change of [pageKey] slides; false for the ones the page makes by itself (its first load) */
+    pageSlides: Boolean = true,
     /** The scroll position of each page, by its [pageKey] */
     scrollStateFor: (pageKey: String) -> LazyListState,
     fabHeight: Dp,
@@ -210,15 +214,16 @@ fun BrowserContent(
             val screenSliding = LocalScreenSliding.current
             // What each page showed last: the one sliding out keeps showing it. Only which page it is goes to the slide, so
             // the page's own changes while it slides (its listing coming) don't start the slide over
-            val current = BrowserPage(entries, isLoading, errorMessage, keyMissing)
+            // Its look too, so a page sliding out keeps its own (rows) instead of taking the new one's (a grid)
+            val current = BrowserPage(entries, isLoading, errorMessage, keyMissing, LocalListLook.current)
             val shownLast = remember { HashMap<String, BrowserPage>() }
             shownLast[pageKey] = current
             AnimatedContent(
-                targetState = PageSlot(pageKey, pageDepth),
+                targetState = PageSlot(pageKey, pageDepth, pageSlides),
                 contentKey = { it.key },
                 // The same as between the app's screens (see pageTransition): deeper is forward, a page as deep crossfades
                 transitionSpec = {
-                    if (screenSliding) EnterTransition.None togetherWith ExitTransition.None
+                    if (screenSliding || !targetState.slides) EnterTransition.None togetherWith ExitTransition.None
                     else {
                         val direction = targetState.depth.compareTo(initialState.depth)
                         pageTransition(forward = if (direction == 0) null else direction > 0, reduceMotion = reduceMotion)
@@ -244,6 +249,7 @@ fun BrowserContent(
                 else -> PageBody.LIST
             }
             // The placeholder rows fade into the files when they come (or into why there are none)
+            CompositionLocalProvider(LocalListLook provides page.look) {
             Crossfade(body, animationSpec = tween(if (reduceMotion) 0 else BODY_FADE_MS), label = "pageBody") { shownBody ->
             when (shownBody) {
                 PageBody.PLACEHOLDERS -> PullableFill {
@@ -340,6 +346,7 @@ fun BrowserContent(
             }
             }
             }
+            }
             // Floating over the end of the list, which shows around them as it does around the miniplayer (the list
             // leaves room for them after its last entry, above)
             Box(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
@@ -380,7 +387,7 @@ private fun emptyText(mode: BrowserMode, inList: Boolean, filter: String): Strin
 
 /** Which page the body shows (a folder, a list), and how deep it is: what the slide goes by (see BrowserContent). */
 @Immutable
-private data class PageSlot(val key: String, val depth: Int)
+private data class PageSlot(val key: String, val depth: Int, val slides: Boolean = true)
 
 /** What the body shows of one folder or list, as it was: kept by the page while it slides out (see BrowserContent). */
 @Immutable
@@ -388,7 +395,8 @@ private class BrowserPage(
     val entries: List<StorageNode>,
     val isLoading: Boolean,
     val errorMessage: String?,
-    val keyMissing: Boolean
+    val keyMissing: Boolean,
+    val look: ListLook
 )
 
 /** How far the list comes down with a full pull to refresh. */
