@@ -386,6 +386,7 @@ fun CodeFullscreen(title: String, content: String, language: SourceLanguage?, on
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
+        PageDialogBars()
         BackHandler(onBack = onDismiss)
         CodeFullscreenContent(title = title, content = content, language = language, onDismiss = onDismiss)
     }

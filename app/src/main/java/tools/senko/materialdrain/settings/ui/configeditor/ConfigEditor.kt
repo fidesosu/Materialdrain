@@ -102,6 +102,7 @@ import tools.senko.materialdrain.provider.api.ProviderConfigCodec
 import tools.senko.materialdrain.ui.LocalReduceMotion
 import tools.senko.materialdrain.ui.components.DotScrollbar
 import tools.senko.materialdrain.ui.components.PAGE_TRANSITION_MS
+import tools.senko.materialdrain.ui.components.PageDialogBars
 import tools.senko.materialdrain.ui.components.pageTransition
 import tools.senko.materialdrain.ui.components.rememberCodeHighlighting
 import tools.senko.materialdrain.ui.preview.PreviewTheme
@@ -201,6 +202,7 @@ fun ConfigEditor(
         onDismissRequest = close,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
+        PageDialogBars()
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             // Down to the edge of the screen: the pages scroll on under the navigation bar, with room for it at their end
             BoxWithConstraints(modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) {
