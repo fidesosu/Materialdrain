@@ -805,6 +805,8 @@
     <string name="settings_only_with_refresh_in_the">Only with refresh in the host switcher</string>
     <string name="settings_open_downloads_when_done">Open downloads when done</string>
     <string name="settings_open_on">Open on</string>
+    <string name="settings_start_fresh_after">Start fresh after</string>
+    <string name="settings_start_fresh_after_summary">Away this long, the app opens at the top of the \"Open on\" screen, with folders, lists and details closed.</string>
     <string name="settings_open_pixeldrain_com">Open pixeldrain.com?</string>
     <string name="settings_open_the_link_in_the">Open the link in the e-mail</string>
     <string name="settings_open_the_video_with">Open the video with</string>

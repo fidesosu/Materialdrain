@@ -250,6 +250,13 @@ class FilesystemViewModel(
         viewModelScope.launch {
             sessionManager.apiKey.drop(1).collect { if (shown) loadHost() else pendingReload = true }
         }
+        // Back after a long time away: the tab's root again, as its saved folder is forgotten (see AwayReset)
+        viewModelScope.launch {
+            appSettings.freshStartAt.drop(1).collect {
+                if (!bound) return@collect
+                if (shown) loadHost() else pendingReload = true
+            }
+        }
         // Files deleted or added to a folder from another screen: the folder shown may have changed
         viewModelScope.launch {
             contentChanges.changes.collect { if (shown) refreshCurrentPath() else pendingRefresh = true }

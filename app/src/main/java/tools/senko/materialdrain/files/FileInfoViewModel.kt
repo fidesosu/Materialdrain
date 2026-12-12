@@ -144,6 +144,10 @@ class FileInfoViewModel(
         viewModelScope.launch {
             sessionManager.apiKey.drop(1).collect { loadApiKey() }
         }
+        // Back after a long time away: the details close (see AwayReset)
+        viewModelScope.launch {
+            appSettings.freshStartAt.drop(1).collect { if (_uiState.value.fileInfo != null || _uiState.value.isLoadingFileInfo) clearFileInfoDisplay() }
+        }
 
         // Recomputes displayedFiles whenever the list, the shared sorting, or the filter changes
         viewModelScope.launch {

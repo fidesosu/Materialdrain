@@ -78,6 +78,11 @@ class ListViewModel(
             sessionManager.apiKey.drop(1).collect { loadApiKey() }
         }
 
+        // Back after a long time away: the overview of the lists again (see AwayReset)
+        viewModelScope.launch {
+            appSettings.freshStartAt.drop(1).collect { closeList() }
+        }
+
         // Files added to a list, a list created, a file deleted elsewhere: the lists and the opened one may show them
         viewModelScope.launch {
             contentChanges.changes.collect {

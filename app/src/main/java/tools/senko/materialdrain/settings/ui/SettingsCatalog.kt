@@ -38,6 +38,7 @@ import tools.senko.materialdrain.settings.SEARCH_RESULT_LIMITS
 import tools.senko.materialdrain.settings.START_SCREENS
 import tools.senko.materialdrain.settings.SEEK_STEPS
 import tools.senko.materialdrain.settings.LOCK_TIMEOUTS
+import tools.senko.materialdrain.settings.FRESH_START_AFTERS
 import tools.senko.materialdrain.Screen
 import tools.senko.materialdrain.ui.icons.filled.Movie
 import tools.senko.materialdrain.transfer.CHANNEL_TRANSFER_COMPLETE
@@ -198,6 +199,20 @@ private fun buildSettingsCatalog(resources: Resources): List<SettingsCategory> =
                 options = listOf<Pair<String, Screen?>>(resources.getString(R.string.settings_last) to null) + START_SCREENS.map { resources.getString(it.titleRes) to it },
                 selected = { appSettings.startScreen.collectAsState().value },
                 onSelect = { appSettings.setStartScreen(it) }
+            ),
+            SettingsItem.Choice(
+                title = resources.getString(R.string.settings_start_fresh_after),
+                info = resources.getString(R.string.settings_start_fresh_after_summary),
+                options = FRESH_START_AFTERS.map { minutes ->
+                    val label = when {
+                        minutes == 0 -> resources.getString(R.string.settings_never)
+                        minutes < 60 -> "$minutes min"
+                        else -> "${minutes / 60} h"
+                    }
+                    label to minutes
+                },
+                selected = { appSettings.freshStartAfterMinutes.collectAsState().value },
+                onSelect = { appSettings.setFreshStartAfterMinutes(it) }
             ),
             SettingsItem.Toggle(
                 title = resources.getString(R.string.settings_press_back_twice_to_close),

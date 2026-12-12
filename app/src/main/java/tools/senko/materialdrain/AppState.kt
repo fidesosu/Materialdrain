@@ -71,6 +71,9 @@ internal class TabScrollStates(initial: Map<String, Pair<Int, Int>> = emptyMap()
 
     fun of(key: String) = states.getOrPut(key) { androidx.compose.foundation.lazy.LazyListState() }
 
+    /** Every tab back at the top (see AwayReset). */
+    suspend fun scrollAllToTop() = states.values.forEach { it.scrollToItem(0) }
+
     companion object {
         val Saver = androidx.compose.runtime.saveable.Saver<TabScrollStates, ArrayList<Any>>(
             save = { scrolls ->

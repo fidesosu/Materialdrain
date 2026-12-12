@@ -65,6 +65,8 @@ private const val GRID_VIEW_PREF = "grid_view"
 private const val RELATIVE_DATES_PREF = "relative_dates"
 private const val SWIPE_FILES_PREF = "swipe_between_files"
 private const val START_SCREEN_PREF = "start_screen"
+private const val FRESH_START_AFTER_PREF = "fresh_start_after_minutes"
+private const val LEFT_AT_PREF = "left_at"
 private const val CONFIRM_EXIT_PREF = "confirm_exit"
 private const val AUTOPLAY_PREF = "autoplay"
 private const val RESUME_VIDEOS_PREF = "resume_videos"
@@ -102,6 +104,9 @@ val SEARCH_RESULT_LIMITS = listOf(0, 200, 50, 20)
  * a host with nothing else to upload to has it (see rememberHostTabs).
  */
 val START_SCREENS = listOf(Screen.Files, Screen.Lists, Screen.Filesystem, Screen.Upload)
+
+/** The choices for [AppSettings.freshStartAfterMinutes]; 0 never starts fresh. */
+val FRESH_START_AFTERS = listOf(0, 15, 60, 240, 1440)
 
 /** The choices for [AppSettings.seekStepSeconds]. */
 val SEEK_STEPS = listOf(5, 10, 15, 30)
@@ -332,6 +337,40 @@ class AppSettings(context: Context) {
     val startScreen: StateFlow<Screen?> = startScreenPref.flow
 
     fun setStartScreen(screen: Screen?) = startScreenPref.set(screen)
+
+    private val freshStartAfterPref = intSetting(FRESH_START_AFTER_PREF, 60)
+    /**
+     * After how many minutes away the app starts fresh (see AwayReset): the folders, the open list and details, the
+     * scroll go back to the start, and the screen to the one [startScreen] opens on. One of [FRESH_START_AFTERS], 0 for never.
+     */
+    val freshStartAfterMinutes: StateFlow<Int> = freshStartAfterPref.flow
+
+    fun setFreshStartAfterMinutes(minutes: Int) = freshStartAfterPref.set(minutes)
+
+    /** When the app last went to the background, in milliseconds since 1970; 0 for never. Kept across restarts. */
+    var leftAt: Long
+        get() = prefs.getLong(LEFT_AT_PREF, 0L)
+        set(value) = prefs.edit { putLong(LEFT_AT_PREF, value) }
+
+    private val freshStartAtState = MutableStateFlow(0L)
+    /**
+     * When the app last started fresh in this process (see AwayReset), 0 for not yet. The screens and ViewModels which
+     * keep where the user was follow it and go back to the start.
+     */
+    val freshStartAt: StateFlow<Long> = freshStartAtState.asStateFlow()
+
+    /**
+     * Forgets where the user was inside the screens: the open list, the open file details and the folder of every
+     * Filesystem tab, so they open at the start; then tells [freshStartAt] the time [now].
+     */
+    fun startFresh(now: Long) {
+        prefs.edit {
+            prefs.all.keys.filter { it.startsWith(FILESYSTEM_PATH_PREFIX) }.forEach { remove(it) }
+        }
+        openedList = null
+        openedFile = null
+        freshStartAtState.value = now
+    }
 
     private val confirmExitPref = booleanSetting(CONFIRM_EXIT_PREF, true)
     /** Back at the top of the app asks to be pressed again before it closes the app. On by default. */

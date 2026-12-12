@@ -68,6 +68,9 @@ class AppContainer private constructor(application: Application) {
     /** Locks the app behind a fingerprint, face or screen lock, when the setting is on. */
     val appLock = tools.senko.materialdrain.auth.AppLock(appSettings, uiMessages)
 
+    /** Starts the app fresh after a long time away (Look and feel, Start fresh after). */
+    val awayReset = tools.senko.materialdrain.settings.AwayReset(appSettings)
+
     /** Files another app shared with Materialdrain, waiting for the screen they go into (see App.kt's sharedUpload). */
     val pendingShares = kotlinx.coroutines.flow.MutableStateFlow<List<android.net.Uri>>(emptyList())
 

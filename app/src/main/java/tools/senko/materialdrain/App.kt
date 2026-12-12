@@ -339,6 +339,28 @@ fun MaterialdrainScreen() {
         if (currentScreen == Screen.FileDetail && !fileInfoViewModel.restoreOpenedFile()) navigateTo(Screen.Files)
     }
 
+    // Back after a long time away (see AwayReset): the screen "Open on" opens on, or the last tab, at its top, with the
+    // settings, the search and the details closed. The ViewModels go back to the start themselves. Kept in the saved
+    // state, so a screen brought back after Android closed the app starts fresh too, and each time counts once
+    val freshStartAt by appContainer.appSettings.freshStartAt.collectAsState()
+    var handledFreshStartAt by rememberSaveable { mutableLongStateOf(0L) }
+    LaunchedEffect(freshStartAt) {
+        if (freshStartAt <= handledFreshStartAt) return@LaunchedEffect
+        handledFreshStartAt = freshStartAt
+        val lastTab = navBarOrder.firstOrNull { it.id == currentTabId }
+            ?: tabOf(currentScreen).takeIf { currentScreen in BROWSE_SCREENS }
+        val target = appContainer.appSettings.startScreen.value ?: lastTab?.screen ?: Screen.Files
+        tabOf(target)?.let { currentTabId = it.id }
+        previousScreen = target
+        currentScreen = target
+        settingsCategoryId = null
+        showSearchModal = false
+        filesListState.scrollToItem(0)
+        listsListState.scrollToItem(0)
+        listContentsListState.scrollToItem(0)
+        filesystemListStates.scrollAllToTop()
+    }
+
     // Files shared from another app (or picked with the Upload shortcut, see uploadPicker) wait for the screen they go
     // into, whichever the user goes to: a bar at the bottom of the browse screens uploads them there, into the folder
     // that's open or as new files of the host (see SharedUploadBar). A host with only an Upload tab, which has no other
