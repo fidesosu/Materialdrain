@@ -110,17 +110,117 @@ class S3StorageProviderTest {
     @Test
     fun `rename of a single file copies then deletes the source`() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(200).setBody("""<ListBucketResult></ListBucketResult>""")) // probe: not a folder
+        free()
         server.enqueue(MockResponse().setResponseCode(200)) // copy
         server.enqueue(MockResponse().setResponseCode(204)) // delete old key
         val result = provider().browse.rename("old.txt", "new.txt", makeParents = false)
         assertTrue(result is ApiResponse.Success)
-        server.takeRequest()
+        repeat(3) { server.takeRequest() } // the probe, and the two for the new name
         val copyRequest = server.takeRequest()
         assertEquals("PUT", copyRequest.method)
         assertTrue(copyRequest.getHeader("x-amz-copy-source")?.contains("old.txt") == true)
         val deleteRequest = server.takeRequest()
         assertEquals("DELETE", deleteRequest.method)
         assertTrue(deleteRequest.path?.endsWith("old.txt") == true)
+    }
+
+    private fun listing(vararg keys: String, next: String? = null) = MockResponse().setResponseCode(200).setBody(
+        "<ListBucketResult>" + keys.joinToString("") { "<Contents><Key>$it</Key></Contents>" } +
+            next?.let { "<NextContinuationToken>$it</NextContinuationToken>" }.orEmpty() + "</ListBucketResult>"
+    )
+
+    /** The two looks at the new name find nothing: no file, no folder. */
+    private fun free() = repeat(2) { server.enqueue(listing()) }
+
+    private val errorBody = "<Error><Code>InternalError</Code><Message>We encountered an internal error</Message></Error>"
+
+    /** What was asked of the host so far, as "METHOD path", without the listings. */
+    private fun changes(): List<String> = List(server.requestCount) { server.takeRequest() }
+        .filter { it.method != "GET" }.map { "${it.method} ${it.requestUrl?.encodedPath}" }
+
+    @Test
+    fun `rename onto a file that's there is refused, and nothing is copied`() = runBlocking {
+        server.enqueue(listing()) // not a folder
+        server.enqueue(listing("new.txt"))
+        val result = provider().browse.rename("old.txt", "new.txt", makeParents = false)
+        assertEquals("already_exists", (result as ApiResponse.Error).error.code)
+        assertEquals(emptyList<String>(), changes())
+    }
+
+    @Test
+    fun `rename onto a folder that's there is refused, and nothing is copied`() = runBlocking {
+        server.enqueue(listing())
+        server.enqueue(listing("new-other.txt")) // only starts with the name: not a file of it
+        server.enqueue(listing("new/inside.txt"))
+        val result = provider().browse.rename("old", "new", makeParents = false)
+        assertEquals("already_exists", (result as ApiResponse.Error).error.code)
+        assertEquals(emptyList<String>(), changes())
+    }
+
+    @Test
+    fun `rename stops when the new name can't be looked up`() = runBlocking {
+        server.enqueue(listing())
+        server.enqueue(MockResponse().setResponseCode(503))
+        assertTrue(provider().browse.rename("old.txt", "new.txt", makeParents = false) is ApiResponse.Error)
+        assertEquals(emptyList<String>(), changes())
+    }
+
+    @Test
+    fun `a copy which fails inside a 200 keeps the original`() = runBlocking {
+        server.enqueue(listing())
+        free()
+        server.enqueue(MockResponse().setResponseCode(200).setBody(errorBody))
+        val result = provider().browse.rename("old.txt", "new.txt", makeParents = false)
+        assertTrue((result as ApiResponse.Error).error.message.contains("internal error"))
+        assertEquals(listOf("PUT /bucket/new.txt"), changes())
+    }
+
+    @Test
+    fun `an original that can't be deleted is reported`() = runBlocking {
+        server.enqueue(listing())
+        free()
+        server.enqueue(MockResponse().setResponseCode(200))
+        server.enqueue(MockResponse().setResponseCode(403))
+        assertTrue(provider().browse.rename("old.txt", "new.txt", makeParents = false) is ApiResponse.Error)
+    }
+
+    @Test
+    fun `rename of a folder copies everything before it deletes anything`() = runBlocking {
+        server.enqueue(listing("old/a"))
+        free()
+        server.enqueue(listing("old/a", "old/b"))
+        repeat(2) { server.enqueue(MockResponse().setResponseCode(200)) }
+        repeat(2) { server.enqueue(MockResponse().setResponseCode(204)) }
+        assertTrue(provider().browse.rename("old", "new", makeParents = false) is ApiResponse.Success)
+        assertEquals(listOf("PUT /bucket/new/a", "PUT /bucket/new/b", "DELETE /bucket/old/a", "DELETE /bucket/old/b"), changes())
+    }
+
+    @Test
+    fun `a folder whose copy fails keeps its originals, and the copies made go`() = runBlocking {
+        server.enqueue(listing("old/a"))
+        free()
+        server.enqueue(listing("old/a", "old/b"))
+        server.enqueue(MockResponse().setResponseCode(200))
+        server.enqueue(MockResponse().setResponseCode(500))
+        server.enqueue(MockResponse().setResponseCode(204))
+        assertTrue(provider().browse.rename("old", "new", makeParents = false) is ApiResponse.Error)
+        assertEquals(listOf("PUT /bucket/new/a", "PUT /bucket/new/b", "DELETE /bucket/new/a"), changes())
+    }
+
+    @Test
+    fun `delete of a folder which can't be listed in full deletes nothing`() = runBlocking {
+        server.enqueue(listing("old/a"))
+        server.enqueue(listing("old/a", next = "more"))
+        server.enqueue(MockResponse().setResponseCode(500))
+        assertTrue(provider().browse.delete("old", recursive = true) is ApiResponse.Error)
+        assertEquals(emptyList<String>(), changes())
+    }
+
+    @Test
+    fun `delete stops when the first look fails`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(500))
+        assertTrue(provider().browse.delete("old", recursive = true) is ApiResponse.Error)
+        assertEquals(emptyList<String>(), changes())
     }
 
     @Test

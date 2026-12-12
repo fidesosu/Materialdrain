@@ -128,6 +128,13 @@ class WebDavStorageProviderTest {
     }
 
     @Test
+    fun `rename onto a taken name says so`() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(412))
+        val result = provider().browse.rename("old.txt", "new.txt", makeParents = false)
+        assertEquals("already_exists", (result as ApiResponse.Error).error.code)
+    }
+
+    @Test
     fun `base url username placeholder is filled from the entered username`() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(207).setBody(multistatus("/dav/alice/")))
         // Appended as a plain string, not built through HttpUrl, so "{username}" stays a literal substring to

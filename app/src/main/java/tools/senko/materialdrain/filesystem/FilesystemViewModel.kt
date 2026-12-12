@@ -728,10 +728,10 @@ class FilesystemViewModel(
 
     private fun describeError(error: ProviderError): String {
         val hint = when (error.code) {
-            "node_already_exists" -> application.getString(R.string.filesystem_an_item_with_this_name)
+            "node_already_exists", ErrorCodes.ALREADY_EXISTS -> application.getString(R.string.filesystem_an_item_with_this_name)
             ErrorCodes.DIRECTORY_NOT_EMPTY -> application.getString(R.string.filesystem_the_folder_is_not_empty)
-            "permission_denied" -> application.getString(R.string.filesystem_you_don_t_have_permission)
-            "path_not_found" -> application.getString(R.string.filesystem_the_path_does_not_exist)
+            "permission_denied", ErrorCodes.ACCESS_DENIED -> application.getString(R.string.filesystem_you_don_t_have_permission)
+            "path_not_found", ErrorCodes.NOT_FOUND -> application.getString(R.string.filesystem_the_path_does_not_exist)
             "cannot_modify_root_dir" -> application.getString(R.string.filesystem_the_root_folder_can_t)
             "circular_dependency" -> application.getString(R.string.filesystem_a_folder_can_t_be)
             ErrorCodes.AUTHENTICATION_REQUIRED -> application.getString(R.string.filesystem_log_in_or_check_your)

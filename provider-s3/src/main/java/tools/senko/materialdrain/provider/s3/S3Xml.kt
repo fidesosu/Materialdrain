@@ -11,7 +11,9 @@ internal data class S3ListResult(
     val objects: List<S3Object>,
     val commonPrefixes: List<String>,
     val nextContinuationToken: String?
-)
+) {
+    val isEmpty: Boolean get() = objects.isEmpty() && commonPrefixes.isEmpty()
+}
 
 /**
  * Parses S3's XML responses. Namespace-unaware on purpose: every S3-compatible host (AWS, MinIO, B2, R2)
@@ -39,6 +41,9 @@ internal object S3Xml {
         val root = parseDocument(xml)?.documentElement ?: return null
         return root.childText("Message") ?: root.childText("Code")
     }
+
+    /** Whether [xml] is an error: a copy can fail with one inside a "200 OK". */
+    fun isError(xml: String): Boolean = "<Error" in xml && parseDocument(xml)?.documentElement?.tagName == "Error"
 
     private fun parseDocument(xml: String) = try {
         DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(InputSource(StringReader(xml)))

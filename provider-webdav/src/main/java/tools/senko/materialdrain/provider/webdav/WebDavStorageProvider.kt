@@ -161,6 +161,8 @@ class WebDavStorageProvider(
             } catch (e: Exception) {
                 return ApiResponse.Error(networkError(e))
             } ?: return ApiResponse.Error(badEndpoint())
+            // The name is taken: the move asks the server not to replace anything (Overwrite: F)
+            if (result.code == 412) return ApiResponse.Error(ProviderError(ErrorCodes.ALREADY_EXISTS, "An item with this name already exists."))
             if (!result.isSuccessful) return ApiResponse.Error(statusError(result))
             return ApiResponse.Success(
                 // The caller already knows whether this was a file or a folder; this result is only used for
