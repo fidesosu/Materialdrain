@@ -103,7 +103,6 @@
     <string name="browser_download_all">Download all</string>
     <string name="browser_download_this_folder">Download this folder</string>
     <string name="browser_file_ids">File IDs</string>
-    <string name="browser_files_already_exist_here_and">"%1$s files already exist here and will be replaced: "</string>
     <string name="browser_folder_name">Folder name</string>
     <string name="browser_text_file_name">File name</string>
     <string name="browser_upload_text">Upload text</string>
@@ -1359,4 +1358,9 @@
         <item quantity="other">%1$s files · %2$s credit</item>
     </plurals>
     <string name="media_percent">%1$d%%</string>
+    <plurals name="browser_files_already_exist_here_and">
+        <item quantity="one">This file is already here: %2$s</item>
+        <item quantity="other">%1$d files are already here: %2$s</item>
+    </plurals>
+    <string name="browser_keep_both">Keep both</string>
 </resources>

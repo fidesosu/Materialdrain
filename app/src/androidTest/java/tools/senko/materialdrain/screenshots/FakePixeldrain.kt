@@ -73,6 +73,9 @@ class FakePixeldrain : Interceptor {
     /** The Range header of each request which had one, for tests of downloads going on (see DownloadRetryTest). */
     val ranges: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
 
+    /** The path in the filesystem of each file uploaded, in order ("me/Documents/a.txt"), for UploadClashTest; none is kept. */
+    val uploads: MutableList<String> = java.util.Collections.synchronizedList(mutableListOf())
+
     /** Whether the host answers a range with the whole file, as some hosts do (see DocumentsProviderTest). */
     @Volatile
     var ignoreRanges = false
@@ -95,6 +98,11 @@ class FakePixeldrain : Interceptor {
         val api = if (path.firstOrNull() == "api") path.drop(1) else null
         val answer: Answer? = when {
             api == null -> null
+            request.method == "PUT" && api.firstOrNull() == "filesystem" -> {
+                request.body?.writeTo(okio.blackholeSink().buffer())
+                uploads += api.drop(1).joinToString("/")
+                json("""{"success": true}""")
+            }
             api == listOf("user") -> json(user())
             // Signing in (with any password) and out
             api == listOf("user", "login") -> json("""{"auth_key": "screenshots-session"}""")

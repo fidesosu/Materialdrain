@@ -106,6 +106,9 @@ fun ConfirmDialog(
     text: String,
     confirmLabel: String,
     isDestructive: Boolean = false,
+    /** Another way to go on, beside [confirmLabel]; only with [onOther]. */
+    otherLabel: String? = null,
+    onOther: (() -> Unit)? = null,
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -119,7 +122,10 @@ fun ConfirmDialog(
                 colors = if (isDestructive) ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error) else ButtonDefaults.buttonColors()
             ) { Text(confirmLabel) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.browser_cancel)) } }
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.browser_cancel)) }
+            if (otherLabel != null && onOther != null) TextButton(onClick = onOther) { Text(otherLabel) }
+        }
     )
 }
 
@@ -408,6 +414,24 @@ private fun ConfirmDialogPreview() {
             text = "\"${PreviewSamples.image.name}\" will be deleted for good.",
             confirmLabel = "Delete",
             isDestructive = true,
+            onConfirm = {},
+            onDismiss = {}
+        )
+    }
+}
+
+/** With a third way out, as for files whose names are taken. */
+@ThemePreviews
+@Composable
+private fun ConfirmDialogThreeWaysPreview() {
+    PreviewTheme {
+        ConfirmDialog(
+            title = "Replace existing files?",
+            text = "This file is already here: ${PreviewSamples.image.name}",
+            confirmLabel = "Overwrite",
+            isDestructive = true,
+            otherLabel = "Keep both",
+            onOther = {},
             onConfirm = {},
             onDismiss = {}
         )

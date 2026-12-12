@@ -1,5 +1,6 @@
 package tools.senko.materialdrain.browser
 
+import androidx.compose.ui.res.pluralStringResource
 import tools.senko.materialdrain.ui.LocalListLook
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -446,11 +447,17 @@ fun BrowserScreen(
         val names = pending.conflictingNames
         ConfirmDialog(
             title = stringResource(R.string.browser_replace_existing_files),
-            text = stringResource(R.string.browser_files_already_exist_here_and, names.size) +
-                names.take(5).joinToString(", ") + if (names.size > 5) ", …" else "",
+            text = pluralStringResource(
+                R.plurals.browser_files_already_exist_here_and,
+                names.size,
+                names.size,
+                names.take(5).joinToString(", ") + if (names.size > 5) ", …" else ""
+            ),
             confirmLabel = stringResource(R.string.browser_overwrite),
             isDestructive = true,
-            onConfirm = { filesystemViewModel.confirmPendingUpload() },
+            otherLabel = stringResource(R.string.browser_keep_both),
+            onOther = { filesystemViewModel.confirmPendingUpload(keepBoth = true) },
+            onConfirm = { filesystemViewModel.confirmPendingUpload(keepBoth = false) },
             onDismiss = { filesystemViewModel.cancelPendingUpload() }
         )
     }

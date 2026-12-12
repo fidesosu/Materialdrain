@@ -118,7 +118,16 @@ data class PathSegment(
 /** @param lastModifiedMillis when the file was last changed on the device, for uploading in that order */
 data class FilesystemUploadItem(val uri: Uri, val name: String, val sizeBytes: Long?, val lastModifiedMillis: Long? = null)
 
-data class PendingFilesystemUpload(val items: List<FilesystemUploadItem>, val conflictingNames: List<String>)
+/**
+ * Files picked to go into the folder [dir], waiting for what to do with the ones whose name it already has
+ * ([conflictingNames], of all its [existingNames]).
+ */
+data class PendingFilesystemUpload(
+    val dir: String,
+    val items: List<FilesystemUploadItem>,
+    val conflictingNames: List<String>,
+    val existingNames: List<String>
+)
 
 data class FilesystemUploadProgress(
     val currentFileName: String,
@@ -746,6 +755,8 @@ class FilesystemViewModel(
 
     fun onFilesPickedForUpload(uris: List<Uri>, context: Context) {
         if (uris.isEmpty() || _uploadProgress.value != null) return
+        // Where they go is settled now: another folder may be opened before the upload starts
+        val dir = currentDir()
         viewModelScope.launch {
             val items = withContext(Dispatchers.IO) {
                 uris.map { uri ->
@@ -762,20 +773,41 @@ class FilesystemViewModel(
                     if (appSettings.uploadInModifiedOrder.value) picked.sortedBy { it.lastModifiedMillis ?: Long.MAX_VALUE } else picked
                 }
             }
-            val existingNames = _uiState.value.children.map { it.name }.toSet()
-            val conflicts = items.map { it.name }.filter { it in existingNames }
-            if (conflicts.isEmpty()) {
-                startUpload(items)
-            } else {
-                _uiState.update { it.copy(pendingUpload = PendingFilesystemUpload(items, conflicts)) }
-            }
+            val existing = namesIn(dir) ?: return@launch
+            val conflicts = takenNames(items.map { it.name }, existing, ignoresCase())
+            val pending = PendingFilesystemUpload(dir, items, conflicts, existing)
+            if (conflicts.isEmpty()) startUpload(pending, keepBoth = false) else _uiState.update { it.copy(pendingUpload = pending) }
         }
     }
 
-    fun confirmPendingUpload() {
+    /** The names in the folder [dir], which the files to upload are checked against; null (and said so) when it can't be listed. */
+    private suspend fun namesIn(dir: String): List<String>? {
+        val shown = _uiState.value
+        if (currentDir() == dir && !shown.isLoading && shown.errorMessage == null) return shown.children.map { it.name }
+        // Not listed yet, or not the folder that's open any more: what's shown would say that every name is free
+        val browse = provider().browse ?: return null
+        var names: List<String>? = null
+        val response = modifying {
+            when (val listing = browse.list(dir)) {
+                is ApiResponse.Success -> {
+                    names = listing.data.children.map { it.name }
+                    ApiResponse.Success(Unit)
+                }
+                is ApiResponse.Error -> listing
+            }
+        }
+        if (response is ApiResponse.Error) reportOperationError(describeError(response.error))
+        return names
+    }
+
+    /** Whether the host takes "Photo.jpg" and "photo.jpg" for the same file, as SMB shares do. */
+    private fun ignoresCase(): Boolean = provider().kind == ProviderKind.SMB
+
+    /** Uploads the files which waited: over the ones already there, or with [keepBoth] beside them under a free name. */
+    fun confirmPendingUpload(keepBoth: Boolean) {
         val pending = _uiState.value.pendingUpload ?: return
         _uiState.update { it.copy(pendingUpload = null) }
-        startUpload(pending.items)
+        startUpload(pending, keepBoth)
     }
 
     fun cancelPendingUpload() {
@@ -786,16 +818,20 @@ class FilesystemViewModel(
         uploadJob?.cancel()
     }
 
-    private fun startUpload(items: List<FilesystemUploadItem>) {
+    private fun startUpload(pending: PendingFilesystemUpload, keepBoth: Boolean) {
+        // Another one may have started while this one's folder was listed
+        if (_uploadProgress.value != null) return
         val browse = provider().browse ?: return
-        val dir = currentDir()
+        val dir = pending.dir
+        val names = uploadNames(pending.items.map { it.name }, pending.existingNames, keepBoth, ignoresCase())
+        val items = pending.items.zip(names) { item, name -> item.copy(name = name) }
         val totalBytes = items.sumOf { it.sizeBytes ?: 0L }.takeIf { it > 0 && items.all { item -> item.sizeBytes != null } }
         speedTracker.reset()
         _uploadProgress.value = FilesystemUploadProgress(items.first().name, 1, items.size, 0L, totalBytes)
 
         val transferId = "filesystem-upload-${nextTransferNumber++}"
         transfers.start(
-            TransferInfo(transferId, TransferKind.UPLOAD, if (items.size == 1) items.first().name else "${items.size} files", totalBytes = totalBytes),
+            TransferInfo(transferId, TransferKind.UPLOAD, if (items.size == 1) items.first().name else application.resources.getQuantityString(R.plurals.common_files, items.size, items.size), totalBytes = totalBytes),
             onCancel = { cancelUpload() }
         )
 
