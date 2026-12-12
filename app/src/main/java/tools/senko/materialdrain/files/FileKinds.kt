@@ -11,12 +11,20 @@ val StorageNode.key: String get() = ref.id ?: ref.path
  * give a blank or generic one), so a missing or generic type is worked out from the file extension instead.
  */
 fun StorageNode.previewMimeType(): String? {
-    val reported = mimeType?.takeIf { it.isNotBlank() && it != "application/octet-stream" }
-    if (reported != null) return reported
     val extension = name.substringAfterLast('.', "").lowercase()
+    val reported = mimeType?.takeIf { it.isNotBlank() && it != "application/octet-stream" }
+    // Hosts which go by the extension call TypeScript an MPEG stream
+    if (extension == "ts" && (reported == null || reported.startsWith("video/mp2t"))) return if (tsIsVideo(size)) "video/mp2t" else "text/plain"
+    if (reported != null) return reported
     if (extension.isEmpty()) return mimeType
     return MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension) ?: mimeType
 }
+
+/**
+ * Whether a ".ts" file of [size] bytes is a video (an MPEG transport stream) rather than TypeScript, which share the
+ * extension: a recording is never this small, and source code never this big. Code when the size isn't known.
+ */
+internal fun tsIsVideo(size: Long?): Boolean = size != null && size >= 1024 * 1024
 
 /** Archives which can be looked inside from the file details (see ArchiveOps). */
 private val ARCHIVE_EXTENSIONS = setOf("zip", "7z", "rar", "tar", "tgz", "apk")

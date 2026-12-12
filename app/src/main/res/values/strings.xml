@@ -6,12 +6,11 @@
     <string name="app_check_the_hosts_again">Check the hosts again</string>
     <string name="app_checked">Checked %1$s</string>
     <string name="app_checking">Checking…</string>
-    <string name="app_confirm_deletion">Confirm Deletion</string>
+    <string name="app_confirm_deletion">Confirm deletion</string>
     <string name="app_couldn_t_reach_the_host">Couldn\'t reach the host. Check your connection.</string>
     <string name="app_default">Default: %1$s.</string>
     <string name="app_delete_this_can_t_be">Delete \"%1$s\"? This can\'t be undone.</string>
     <string name="app_development_build">Development build</string>
-    <string name="app_download_files">Download %1$s files?</string>
     <string name="app_downloading">Downloading</string>
     <string name="app_error_1_s">Error: %1$s</string>
     <string name="app_fab_icon">FAB icon</string>
@@ -33,7 +32,7 @@
     <string name="app_no_api_key_yet">No API key yet</string>
     <string name="app_no_files">No files.</string>
     <string name="app_no_lists_found">No lists found.</string>
-    <string name="app_no_matches_for">No matches for \'%1$s\'</string>
+    <string name="app_no_matches_for">No matches for \"%1$s\"</string>
     <string name="app_no_sign_in_needed">No sign-in needed</string>
     <string name="app_not_checked_yet">Not checked yet</string>
     <string name="app_not_reachable">Not reachable</string>
@@ -45,7 +44,7 @@
     <string name="app_reachable">Reachable</string>
     <string name="app_reachable_ms">Reachable · %1$s ms</string>
     <string name="app_releases">Releases</string>
-    <string name="app_save_settings">Save Settings</string>
+    <string name="app_save_settings">Save settings</string>
     <string name="app_saved_as_one_zip">Saved as one ZIP.</string>
     <string name="app_saved_to_download_in_their">Saved to Download in their folders.</string>
     <string name="app_search">Search</string>
@@ -82,7 +81,7 @@
     <string name="browser_added_to_the_queue">Added to the queue</string>
     <string name="browser_already_in_this_folder_open">Already in this folder: open another</string>
     <string name="browser_already_the_default">Already the default</string>
-    <string name="browser_and_everything_inside_it_will">\"%1$s\" and everything inside it will be deleted. This cannot be undone.</string>
+    <string name="browser_and_everything_inside_it_will">\"%1$s\" and everything inside it will be deleted. This can\'t be undone.</string>
     <string name="browser_ascending">Ascending</string>
     <string name="browser_back_to_the_lists">Back to the lists</string>
     <string name="browser_cancel">Cancel</string>
@@ -94,7 +93,6 @@
     <string name="browser_delete_anyway">Delete anyway</string>
     <string name="browser_delete_file">Delete file?</string>
     <string name="browser_delete_folder">Delete folder?</string>
-    <string name="browser_delete_items">Delete %1$s items?</string>
     <string name="browser_delete_the_search_index">Delete the search index?</string>
     <string name="browser_descending">Descending</string>
     <string name="browser_deselect_all">Deselect all</string>
@@ -107,7 +105,6 @@
     <string name="browser_text_file_name">File name</string>
     <string name="browser_upload_text">Upload text</string>
     <string name="browser_folders_are_deleted_with_everything">"Folders are deleted with everything inside. "</string>
-    <string name="browser_folders_couldn_t_be_opened">%1$s folders couldn\'t be opened</string>
     <string name="browser_go_to_files_or_a">Go to Files or a folder to upload them</string>
     <string name="browser_grid">Grid</string>
     <string name="browser_here">Here: %1$s</string>
@@ -165,7 +162,7 @@
     <string name="browser_uploading">Uploading %1$s (%2$d/%3$d)</string>
     <string name="browser_use_the_default">Use the default</string>
     <string name="browser_view">View</string>
-    <string name="browser_will_be_deleted_this_cannot">\"%1$s\" will be deleted. This cannot be undone.</string>
+    <string name="browser_will_be_deleted_this_cannot">\"%1$s\" will be deleted. This can\'t be undone.</string>
     <string name="browser_your_files">your files</string>
     <string name="common_app">App</string>
     <string name="common_archive">Archive</string>
@@ -223,7 +220,7 @@
     <string name="files_could_not_read_the_list">Could not read the list: %1$s</string>
     <string name="files_couldn_t_open">Couldn\'t open \"%1$s\": %2$s</string>
     <string name="files_couldn_t_reach_this_archive">Couldn\'t reach this archive.</string>
-    <string name="files_couldn_t_share">Couldn\'t share \'%1$s\': %2$s</string>
+    <string name="files_couldn_t_share">Couldn\'t share \"%1$s\": %2$s</string>
     <string name="files_create_a_list">Create a list</string>
     <string name="files_created">Created</string>
     <string name="files_date">Date</string>
@@ -233,10 +230,10 @@
     <string name="files_deleted_of_files_failed">Deleted %1$d of %2$d files. Failed: %3$s</string>
     <string name="files_deletes_itself">Deletes itself</string>
     <string name="files_details">Details</string>
-    <string name="files_download_error_for">Download error for \'%1$s\': %2$s</string>
+    <string name="files_download_error_for">Download error for \"%1$s\": %2$s</string>
     <string name="files_download_failed">Download failed.</string>
     <string name="files_download_failed_2">Download failed: %1$s</string>
-    <string name="files_download_for_was_cancelled">Download for \'%1$s\' was cancelled.</string>
+    <string name="files_download_for_was_cancelled">Download for \"%1$s\" was cancelled.</string>
     <string name="files_downloaded">Downloaded %1$s</string>
     <string name="files_downloads">Downloads</string>
     <string name="files_each_file_in_its_folders">Each file, in its folders</string>
@@ -255,7 +252,6 @@
     <string name="files_files_added_to">"%1$d files added to "</string>
     <string name="files_files_added_to_2">%1$d files added to \"%2$s\".</string>
     <string name="files_files_deleted">%1$d files deleted.</string>
-    <string name="files_files_downloaded">%1$d files downloaded.</string>
     <string name="files_files_removed_from">%1$d files removed from \"%2$s\".</string>
     <string name="files_filesystem">Filesystem</string>
     <string name="files_folder">Folder</string>
@@ -264,7 +260,7 @@
     <string name="files_from_every_list_this_can">" from every list. This can\'t be undone."</string>
     <string name="files_has_no_files">\"%1$s\" has no files.</string>
     <string name="files_image_preview_for">Image preview for %1$s</string>
-    <string name="files_is_ready_to_share">\'%1$s\' is ready to share.</string>
+    <string name="files_is_ready_to_share">\"%1$s\" is ready to share.</string>
     <string name="files_last_viewed">Last viewed</string>
     <string name="files_link">Link</string>
     <string name="files_links_and_identifiers">Links and identifiers</string>
@@ -280,7 +276,7 @@
     <string name="files_no_app_on_this_device_can">No app on this device can open this file.</string>
     <string name="files_of_files_downloaded">%1$d of %2$d files downloaded.</string>
     <string name="files_open">Open %1$s</string>
-    <string name="files_pixeldrain_list">Pixeldrain List</string>
+    <string name="files_pixeldrain_list">Pixeldrain list</string>
     <string name="files_remove_file_from_list">Remove file from list?</string>
     <string name="files_remove_files_from_list">Remove %1$s files from list?</string>
     <string name="files_remove_from_this_list">Remove from this list</string>
@@ -393,7 +389,6 @@
     <string name="media_preview_unavailable">Preview unavailable.</string>
     <string name="media_previous_song">Previous song</string>
     <string name="media_queue">Queue</string>
-    <string name="media_queue_songs">Queue, %1$s songs</string>
     <string name="media_repeat">Repeat</string>
     <string name="media_repeating_the_queue">Repeating the queue</string>
     <string name="media_repeating_this_song">Repeating this song</string>
@@ -408,8 +403,8 @@
     <string name="media_try_again">Try again</string>
     <string name="media_turn_to_landscape">Turn to landscape</string>
     <string name="media_turn_to_portrait">Turn to portrait</string>
-    <string name="media_view_fullscreen">View Fullscreen</string>
-    <string name="screen_file_details">File Details</string>
+    <string name="media_view_fullscreen">View fullscreen</string>
+    <string name="screen_file_details">File details</string>
     <string name="screen_lists">Lists</string>
     <string name="settings_30_days">30 days</string>
     <string name="settings_3_days_ago_instead_of">\"3 days ago\" instead of the date</string>
@@ -551,7 +546,6 @@
     <string name="settings_d_mmm">d MMM</string>
     <string name="settings_data_saver">Data saver</string>
     <string name="settings_dates_as_time_ago">Dates as time ago</string>
-    <string name="settings_days_after_they_were_last">%1$s days after they were last viewed</string>
     <string name="settings_debug_build">Debug build</string>
     <string name="settings_default_speed">Default speed</string>
     <string name="settings_delete_account">Delete account</string>
@@ -690,7 +684,7 @@
     <string name="settings_left_side_brightness_right_side">Left side: brightness. Right side: volume.</string>
     <string name="settings_let_other_apps_open_your">Let other apps open your hosts\' files</string>
     <string name="settings_light_or_dark">Light or dark</string>
-    <string name="settings_links_open_the_file_not">Links open the file, not pixeldrain\'s page</string>
+    <string name="settings_links_open_the_file_not">Links open the file, not Pixeldrain\'s page</string>
     <string name="settings_links_to_your_files_stay">Links to your files stay the same.</string>
     <string name="settings_list_of_items">List of items</string>
     <string name="settings_listing_fields">Listing fields</string>
@@ -703,7 +697,7 @@
     <string name="settings_lock_with_fingerprint_or_face">Lock with fingerprint or face</string>
     <string name="settings_log_in">Log in</string>
     <string name="settings_log_in_or_enter_an">Log in or enter an API key first.</string>
-    <string name="settings_log_in_to_pixeldrain">Log in to pixeldrain</string>
+    <string name="settings_log_in_to_pixeldrain">Log in to Pixeldrain</string>
     <string name="settings_log_in_to_see_storage">Log in to see storage, statistics and billing.</string>
     <string name="settings_log_out">Log out</string>
     <string name="settings_logged_in_as">Logged in as</string>
@@ -957,7 +951,7 @@
     <string name="settings_test_connection">Test connection</string>
     <string name="settings_that_code_isn_t_correct">That code isn\'t correct. Check the time on your device and try a new code.</string>
     <string name="settings_that_e_mail_address_isn">That e-mail address isn\'t valid.</string>
-    <string name="settings_that_name_is_reserved_for">That name is reserved for the pixeldrain website. Pick another.</string>
+    <string name="settings_that_name_is_reserved_for">That name is reserved for the Pixeldrain website. Pick another.</string>
     <string name="settings_that_username_is_already_taken">That username is already taken.</string>
     <string name="settings_the_account_s_name_and">The account\'s name and storage.</string>
     <string name="settings_the_account_s_name_user">The account\'s name (user_info)</string>
@@ -995,7 +989,7 @@
     <string name="settings_the_name_and_where_the_2">The name, and where the share is.</string>
     <string name="settings_the_name_and_which_bucket">The name, and which bucket on which server.</string>
     <string name="settings_the_name_and_which_share">The name, and which share on which server.</string>
-    <string name="settings_the_name_of_one_of_pixeldrain">The name of one of pixeldrain\'s colour themes</string>
+    <string name="settings_the_name_of_one_of_pixeldrain">The name of one of Pixeldrain\'s colour themes</string>
     <string name="settings_the_one_time_password_is">The one-time password is not correct.</string>
     <string name="settings_the_password">The password</string>
     <string name="settings_the_password_is_not_correct">The password is not correct.</string>
@@ -1121,9 +1115,9 @@
     <string name="settings_yes">Yes</string>
     <string name="settings_you_re_logged_out_everywhere">You\'re logged out everywhere and the account is deleted in 7 days. Logging in again cancels it.</string>
     <string name="settings_your_account">Your account</string>
-    <string name="settings_your_own_theme_images_and">Your own theme, images and links on pixeldrain\'s file viewer.</string>
+    <string name="settings_your_own_theme_images_and">Your own theme, images and links on Pixeldrain\'s file viewer.</string>
     <string name="settings_your_picture">Your picture</string>
-    <string name="settings_your_pixeldrain_account">Your pixeldrain account</string>
+    <string name="settings_your_pixeldrain_account">Your Pixeldrain account</string>
     <string name="settings_your_plan_allows_a_month">Your plan allows %1$s a month</string>
     <string name="settings_your_plan_has_no_cap">Your plan has no cap</string>
     <string name="settings_your_saved_sign_in_will">Your saved sign-in will be removed.</string>
@@ -1194,7 +1188,6 @@
     <string name="upload_failed">Failed</string>
     <string name="upload_failed_transfers">Failed transfers</string>
     <string name="upload_file_from_uri">file from URI</string>
-    <string name="upload_files_selected">%1$s files selected</string>
     <string name="upload_files_were_uploaded">%1$d files were uploaded.</string>
     <string name="upload_finishing_transfers">Finishing transfers</string>
     <string name="upload_link_copied_to_clipboard">Link copied to clipboard</string>
@@ -1205,10 +1198,10 @@
     <string name="upload_of_uploads_failed">%1$d of %2$d uploads failed.</string>
     <string name="upload_pages">Pages</string>
     <string name="upload_paste_text_here">Paste text here</string>
-    <string name="upload_pdf_file">PDF File</string>
+    <string name="upload_pdf_file">PDF file</string>
     <string name="upload_pick_a_file_or_enter">Pick a file or enter text.</string>
     <string name="upload_remove_from_list">Remove from list</string>
-    <string name="upload_selected_file">Selected File:</string>
+    <string name="upload_selected_file">Selected file:</string>
     <string name="upload_selected_image_preview">Selected image preview</string>
     <string name="upload_selected_video_preview">Selected video preview</string>
     <string name="upload_shown_while_files_are_being">Shown while files are being uploaded or downloaded</string>
@@ -1224,8 +1217,8 @@
     <string name="upload_upload_failed">Upload failed</string>
     <string name="upload_upload_failed_2">Upload failed.</string>
     <string name="upload_upload_failed_3">Upload failed: %1$s</string>
-    <string name="upload_upload_file">Upload File</string>
-    <string name="upload_upload_text">Upload Text</string>
+    <string name="upload_upload_file">Upload file</string>
+    <string name="upload_upload_text">Upload text</string>
     <string name="upload_uploaded_as_a_txt_file">Uploaded as a .txt file</string>
     <string name="upload_uploading">"Uploading "</string>
     <string name="upload_uploading_items">Uploading %1$d items</string>
@@ -1271,7 +1264,6 @@
     <string name="files_resume_http_status">The host answered HTTP %1$d.</string>
     <string name="files_resume_wrong_part">The host sent another part of the file than asked for.</string>
     <string name="files_tap_to_load">Tap to load %1$s</string>
-    <string name="files_thumbnail_of">%1$s thumbnail</string>
     <string name="files_unexpected_error">Unexpected error</string>
     <string name="files_unknown_delete_error">Unknown error deleting file.</string>
     <string name="files_uploaded_when">uploaded %1$s</string>
@@ -1358,9 +1350,47 @@
         <item quantity="other">%1$s files · %2$s credit</item>
     </plurals>
     <string name="media_percent">%1$d%%</string>
+    <plurals name="browser_delete_items">
+        <item quantity="one">Delete %d item?</item>
+        <item quantity="other">Delete %d items?</item>
+    </plurals>
     <plurals name="browser_files_already_exist_here_and">
         <item quantity="one">This file is already here: %2$s</item>
         <item quantity="other">%1$d files are already here: %2$s</item>
     </plurals>
+    <plurals name="browser_folders_couldn_t_be_opened">
+        <item quantity="one">%d folder couldn\'t be opened</item>
+        <item quantity="other">%d folders couldn\'t be opened</item>
+    </plurals>
+    <plurals name="media_queue_songs">
+        <item quantity="one">Queue, %d song</item>
+        <item quantity="other">Queue, %d songs</item>
+    </plurals>
+    <plurals name="settings_days_after_they_were_last">
+        <item quantity="one">%d day after they were last viewed</item>
+        <item quantity="other">%d days after they were last viewed</item>
+    </plurals>
+    <plurals name="upload_files_selected">
+        <item quantity="one">%d file selected</item>
+        <item quantity="other">%d files selected</item>
+    </plurals>
+    <plurals name="app_download_files">
+        <item quantity="one">Download %d file?</item>
+        <item quantity="other">Download %d files?</item>
+    </plurals>
+    <plurals name="files_files_downloaded">
+        <item quantity="one">%d file downloaded.</item>
+        <item quantity="other">%d files downloaded.</item>
+    </plurals>
+    <plurals name="common_characters">
+        <item quantity="one">%1$d character · %2$s</item>
+        <item quantity="other">%1$d characters · %2$s</item>
+    </plurals>
     <string name="browser_keep_both">Keep both</string>
+    <string name="media_load_the_pdf">Load the PDF</string>
+    <string name="media_tap_to_load_the_pdf">Tap to load the PDF · About %1$s</string>
+    <string name="media_loading_the_pdf_of">Loading the PDF · %1$s of %2$s</string>
+    <string name="media_pdf_has_no_pages">This PDF has no pages.</string>
+    <string name="media_pdf_gone">The PDF couldn\'t be saved. Open it again.</string>
+    <string name="media_pdf_unreadable">This PDF can\'t be shown: it\'s damaged, or locked with a password.</string>
 </resources>

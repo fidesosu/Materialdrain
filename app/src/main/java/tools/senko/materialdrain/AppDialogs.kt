@@ -90,7 +90,7 @@ internal fun AppDialogs(
     downloadConfirmation?.let { download ->
         val size = download.totalBytes?.let { ", ${formatSize(it)}" }.orEmpty()
         ConfirmDialog(
-            title = stringResource(R.string.app_download_files, download.fileCount),
+            title = pluralStringResource(R.plurals.app_download_files, download.fileCount, download.fileCount),
             text = pluralStringResource(R.plurals.common_files, download.fileCount, download.fileCount) + "$size. " + when (download.style) {
                 DownloadStyle.SEPARATELY -> stringResource(R.string.app_saved_to_download_in_their)
                 DownloadStyle.ZIP -> stringResource(R.string.app_saved_as_one_zip)

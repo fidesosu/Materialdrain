@@ -1,5 +1,6 @@
 package tools.senko.materialdrain.settings.ui
 
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import tools.senko.materialdrain.ui.icons.automirrored.filled.Label
@@ -237,7 +238,7 @@ internal fun BillingCard(user: UserInfo, state: AccountUiState, viewModel: Accou
             supporting = stringResource(R.string.settings_largest_upload).takeIf { plan.fileSizeLimit > 0 }
         )
         CardDivider()
-        AccountRow(Icons.Filled.Timer, stringResource(R.string.settings_files_are_removed), if (plan.fileExpiryDays > 0) stringResource(R.string.settings_days_after_they_were_last, plan.fileExpiryDays) else stringResource(R.string.settings_never))
+        AccountRow(Icons.Filled.Timer, stringResource(R.string.settings_files_are_removed), if (plan.fileExpiryDays > 0) pluralStringResource(R.plurals.settings_days_after_they_were_last, plan.fileExpiryDays.toInt(), plan.fileExpiryDays) else stringResource(R.string.settings_never))
         CardDivider()
         AccountRow(Icons.Filled.Folder, stringResource(R.string.files_filesystem), if (plan.filesystemAccess) stringResource(R.string.settings_included) else stringResource(R.string.settings_not_included))
         if (plan.pricePerTbStorage > 0 || plan.pricePerTbBandwidth > 0) {

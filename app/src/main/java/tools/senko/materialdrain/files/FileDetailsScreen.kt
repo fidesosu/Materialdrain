@@ -558,12 +558,12 @@ fun FileInfoDetailsCard(
 @Composable
 private fun FileHeader(file: StorageNode) {
     val summary = listOfNotNull(
-        fileKindLabel(file.name, file.isDirectory),
+        fileKindLabel(file.name, file.isDirectory, file.size),
         file.size?.let { formatSize(it) },
         file.createdAt?.let { relativeTime(it) }?.let { stringResource(R.string.files_uploaded_when, it) }
     ).joinToString(" · ")
     Row(verticalAlignment = Alignment.CenterVertically) {
-        FileIcon(name = file.name, isDirectory = file.isDirectory, thumbnailUrl = null, size = 44.dp)
+        FileIcon(name = file.name, isDirectory = file.isDirectory, thumbnailUrl = null, size = 44.dp, fileSize = file.size)
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             ExpandableText(file.name, style = MaterialTheme.typography.titleMedium, collapsedLines = 2)

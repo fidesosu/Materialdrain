@@ -1,5 +1,6 @@
 package tools.senko.materialdrain.upload
 
+import androidx.compose.ui.res.pluralStringResource
 import tools.senko.materialdrain.ui.LocalBottomInset
 import tools.senko.materialdrain.ui.theme.AppShapes
 import android.content.ClipData
@@ -298,7 +299,7 @@ fun UploadScreenContent(
                             supportingText = {
                                 val size = uiState.textToUpload.toByteArray().size.toLong()
                                 Text(
-                                    text = if (size > 0) "${uiState.textToUpload.length} characters · ${formatSize(size)}" else stringResource(R.string.upload_uploaded_as_a_txt_file),
+                                    text = if (size > 0) pluralStringResource(R.plurals.common_characters, uiState.textToUpload.length, uiState.textToUpload.length, formatSize(size)) else stringResource(R.string.upload_uploaded_as_a_txt_file),
                                     modifier = Modifier.fillMaxWidth(),
                                     textAlign = TextAlign.End
                                 )
@@ -445,7 +446,7 @@ private fun QueuedFilesCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (doneCount > 0) stringResource(R.string.upload_done_of, doneCount, items.size) else stringResource(R.string.upload_files_selected, items.size),
+                        text = if (doneCount > 0) stringResource(R.string.upload_done_of, doneCount, items.size) else pluralStringResource(R.plurals.upload_files_selected, items.size, items.size),
                         style = MaterialTheme.typography.titleMedium
                     )
                     Text(

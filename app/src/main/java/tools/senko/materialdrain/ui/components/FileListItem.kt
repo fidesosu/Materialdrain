@@ -1,5 +1,10 @@
 package tools.senko.materialdrain.ui.components
 
+import tools.senko.materialdrain.files.tsIsVideo
+import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.semantics.toggleableState
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
 import tools.senko.materialdrain.ui.LocalListLook
 import tools.senko.materialdrain.ui.ListLook
 import tools.senko.materialdrain.ui.theme.AppShapes
@@ -102,12 +107,12 @@ fun FileListItem(
         modifier = Modifier
             .fillMaxWidth()
             .background(if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .entryClicks(selectionMode, selected, onClick, onLongClick)
             .heightIn(min = if (compact) 56.dp else 72.dp)
             .padding(start = 16.dp, end = 4.dp, top = if (compact) 4.dp else 8.dp, bottom = if (compact) 4.dp else 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        FileIcon(name = name, isDirectory = type == "dir", thumbnailUrl = thumbnailUrl, thumbnailVersion = thumbnailVersion, size = if (compact) 40.dp else 56.dp, loadOnTap = !selectionMode)
+        FileIcon(name = name, isDirectory = type == "dir", thumbnailUrl = thumbnailUrl, thumbnailVersion = thumbnailVersion, size = if (compact) 40.dp else 56.dp, loadOnTap = !selectionMode, fileSize = fileSize)
 
         Spacer(modifier = Modifier.width(if (compact) 12.dp else 16.dp))
 
@@ -150,6 +155,22 @@ fun FileListItem(
 }
 
 /**
+ * A tap on an entry, and a long press, which starts selecting. While selecting, the whole entry is the checkbox to
+ * TalkBack, saying whether it's checked: the one drawn in it is only its look.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.entryClicks(selectionMode: Boolean, selected: Boolean, onClick: () -> Unit, onLongClick: (() -> Unit)?): Modifier =
+    this
+        .semantics { if (selectionMode) toggleableState = ToggleableState(selected) }
+        .combinedClickable(
+            role = if (selectionMode) Role.Checkbox else null,
+            onLongClickLabel = if (onLongClick != null) stringResource(R.string.browser_select) else null,
+            onLongClick = onLongClick,
+            onClick = onClick
+        )
+
+/**
  * A file or folder as a tile of the grid (Look and feel, Grid view): its picture as big as the tile is wide, and under it
  * its name and details, with [trailingContent] (its menu) or, while selecting, a checkbox beside them.
  */
@@ -175,7 +196,7 @@ fun FileGridItem(
         modifier = modifier
             .clip(AppShapes.Medium)
             .background(if (selected) colors.secondaryContainer else Color.Transparent)
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .entryClicks(selectionMode, selected, onClick, onLongClick)
             .padding(6.dp)
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth().aspectRatio(1f), contentAlignment = Alignment.Center) {
@@ -186,7 +207,8 @@ fun FileGridItem(
                 thumbnailVersion = thumbnailVersion,
                 size = maxWidth,
                 cornerRadius = 12.dp,
-                loadOnTap = !selectionMode
+                loadOnTap = !selectionMode,
+                fileSize = fileSize
             )
         }
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
@@ -219,9 +241,9 @@ fun FileGridItem(
  * the thumbnail when tapped, unless [loadOnTap] is off (while files are being selected, a tap selects).
  */
 @Composable
-fun FileIcon(name: String, isDirectory: Boolean, thumbnailUrl: String?, size: Dp, thumbnailVersion: String? = null, cornerRadius: Dp = size / 4, loadOnTap: Boolean = true) {
+fun FileIcon(name: String, isDirectory: Boolean, thumbnailUrl: String?, size: Dp, thumbnailVersion: String? = null, cornerRadius: Dp = size / 4, loadOnTap: Boolean = true, fileSize: Long? = null) {
     val shape = RoundedCornerShape(cornerRadius)
-    val kind = remember(name, isDirectory) { FileKind.of(name, isDirectory) }
+    val kind = remember(name, isDirectory, fileSize) { FileKind.of(name, isDirectory, fileSize) }
     val (container, content) = kind.colors()
     val dataSaver = LocalDataSaver.current
     val held = thumbnailUrl != null && !isDirectory && !dataSaver.showsThumbnail(thumbnailUrl)
@@ -274,7 +296,7 @@ fun FileIcon(name: String, isDirectory: Boolean, thumbnailUrl: String?, size: Dp
             // No placeholder or error picture: the tile underneath is both
             AsyncImage(
                 model = request,
-                contentDescription = stringResource(R.string.files_thumbnail_of, name),
+                contentDescription = null, // the kind and the name are said already
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.size(size),
                 onSuccess = { success ->
@@ -288,7 +310,7 @@ fun FileIcon(name: String, isDirectory: Boolean, thumbnailUrl: String?, size: Dp
 
 /** What kind of file [name] is, in a word, e.g. "Video" or "Archive": the same kind its tile shows (see [FileIcon]). */
 @Composable
-fun fileKindLabel(name: String, isDirectory: Boolean): String = stringResource(FileKind.of(name, isDirectory).labelRes)
+fun fileKindLabel(name: String, isDirectory: Boolean, fileSize: Long? = null): String = stringResource(FileKind.of(name, isDirectory, fileSize).labelRes)
 
 /** What kind of file a name is, for the colour and glyph of its tile (see [FileIcon]). */
 private enum class FileKind(val icon: ImageVector, @StringRes val labelRes: Int) {
@@ -317,7 +339,7 @@ private enum class FileKind(val icon: ImageVector, @StringRes val labelRes: Int)
 
     companion object {
         private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif", "svg", "tif", "tiff", "raw", "dng")
-        private val VIDEO_EXTENSIONS = setOf("mp4", "m4v", "mkv", "webm", "mov", "avi", "3gp", "ts", "wmv", "flv")
+        private val VIDEO_EXTENSIONS = setOf("mp4", "m4v", "mkv", "webm", "mov", "avi", "3gp", "wmv", "flv")
         private val AUDIO_EXTENSIONS = setOf("mp3", "m4a", "flac", "ogg", "opus", "aac", "wav", "wma", "alac", "aiff")
         private val ARCHIVE_EXTENSIONS = setOf("zip", "7z", "rar", "tar", "gz", "tgz", "bz2", "xz", "zst", "iso")
         private val CODE_EXTENSIONS = setOf(
@@ -326,9 +348,10 @@ private enum class FileKind(val icon: ImageVector, @StringRes val labelRes: Int)
         )
         private val TEXT_EXTENSIONS = setOf("txt", "md", "log", "csv", "rtf", "doc", "docx", "odt", "xls", "xlsx", "ods", "ppt", "pptx", "odp", "ini", "conf", "cfg", "epub")
 
-        fun of(name: String, isDirectory: Boolean): FileKind {
+        fun of(name: String, isDirectory: Boolean, size: Long? = null): FileKind {
             if (isDirectory) return FOLDER
             return when (name.substringAfterLast('.', "").lowercase()) {
+                "ts" -> if (tsIsVideo(size)) VIDEO else CODE
                 in IMAGE_EXTENSIONS -> IMAGE
                 in VIDEO_EXTENSIONS -> VIDEO
                 in AUDIO_EXTENSIONS -> AUDIO

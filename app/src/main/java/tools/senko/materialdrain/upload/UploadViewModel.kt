@@ -626,7 +626,7 @@ class UploadViewModel(
         val transferId = "upload-batch-${nextTransferNumber++}"
         val knownTotal = batchTotalBytes.takeIf { it > 0 }
         transfers.start(
-            TransferInfo(transferId, TransferKind.UPLOAD, if (batch.size == 1) batch.first().name else "${batch.size} files", totalBytes = knownTotal),
+            TransferInfo(transferId, TransferKind.UPLOAD, if (batch.size == 1) batch.first().name else application.resources.getQuantityString(R.plurals.common_files, batch.size, batch.size), totalBytes = knownTotal),
             onCancel = { cancelUpload() }
         )
 

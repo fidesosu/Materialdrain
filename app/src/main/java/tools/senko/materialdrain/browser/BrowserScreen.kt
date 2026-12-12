@@ -410,7 +410,7 @@ fun BrowserScreen(
     if (showBulkDelete) {
         val folderCount = selectedEntries.count { it.isDirectory }
         ConfirmDialog(
-            title = stringResource(R.string.browser_delete_items, selectedEntries.size),
+            title = pluralStringResource(R.plurals.browser_delete_items, selectedEntries.size, selectedEntries.size),
             text = (if (folderCount > 0) stringResource(R.string.browser_folders_are_deleted_with_everything) else "") +
                 stringResource(R.string.browser_this_can_t_be_undone) +
                 (if (selectedEntries.any { it.isSearchIndex() }) "\n\n" + res.getString(SEARCH_INDEX_DELETE_WARNING) else ""),
@@ -496,7 +496,7 @@ fun BrowserScreen(
                     status = when {
                         tree == null -> null
                         !tree.done -> stringResource(R.string.browser_looking_through_subfolders_so_far, tree.foldersScanned)
-                        tree.foldersFailed > 0 -> stringResource(R.string.browser_folders_couldn_t_be_opened, tree.foldersFailed)
+                        tree.foldersFailed > 0 -> pluralStringResource(R.plurals.browser_folders_couldn_t_be_opened, tree.foldersFailed, tree.foldersFailed)
                         else -> null
                     }
                 )

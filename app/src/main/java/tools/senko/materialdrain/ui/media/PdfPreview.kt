@@ -172,7 +172,6 @@ private sealed interface OpenedPdf {
     data object Gone : OpenedPdf
 }
 
-private const val UNREADABLE_PDF = "This PDF can't be shown: it's damaged, or locked with a password."
 
 /** [file] opened for as long as the caller is shown, and closed when it leaves. */
 @Composable
@@ -242,15 +241,15 @@ fun InlinePdfPreview(state: PdfPreviewState, outerPadding: PaddingValues, onLoad
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .then(if (state is PdfPreviewState.Large) Modifier.clickable(onClickLabel = "Load the PDF", onClick = onLoad) else Modifier),
+                .then(if (state is PdfPreviewState.Large) Modifier.clickable(onClickLabel = stringResource(R.string.media_load_the_pdf), onClick = onLoad) else Modifier),
             contentAlignment = Alignment.Center
         ) {
             val bottomBar = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
             when (state) {
-                is PdfPreviewState.Large -> PdfMessage("Tap to load the PDF · About ${formatSize(state.totalBytes)}")
+                is PdfPreviewState.Large -> PdfMessage(stringResource(R.string.media_tap_to_load_the_pdf, formatSize(state.totalBytes)))
                 is PdfPreviewState.Loading -> {
                     val total = state.totalBytes?.takeIf { it > 0 }
-                    PdfMessage("Loading the PDF · ${formatSize(state.loadedBytes)}" + total?.let { " of ${formatSize(it)}" }.orEmpty())
+                    PdfMessage(loadingPdfText(state.loadedBytes, total))
                     if (total != null) {
                         LinearProgressIndicator(progress = { (state.loadedBytes.toFloat() / total).coerceIn(0f, 1f) }, modifier = bottomBar)
                     } else {
@@ -261,16 +260,16 @@ fun InlinePdfPreview(state: PdfPreviewState, outerPadding: PaddingValues, onLoad
                 is PdfPreviewState.Ready -> when (val opened = rememberPdf(state.file)) {
                     OpenedPdf.Opening -> LinearProgressIndicator(modifier = bottomBar)
                     OpenedPdf.Gone -> if (reload.used) {
-                        PdfMessage(PDF_GONE)
+                        PdfMessage(stringResource(R.string.media_pdf_gone))
                     } else {
                         LinearProgressIndicator(modifier = bottomBar)
                         LaunchedEffect(Unit) { reload.use(onLoad) }
                     }
-                    OpenedPdf.Unreadable -> PdfMessage(UNREADABLE_PDF)
+                    OpenedPdf.Unreadable -> PdfMessage(stringResource(R.string.media_pdf_unreadable))
                     is OpenedPdf.Open -> {
                         val pages = opened.document.pageRatios.size
                         if (pages == 0) {
-                            PdfMessage("This PDF has no pages.")
+                            PdfMessage(stringResource(R.string.media_pdf_has_no_pages))
                         } else {
                             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                                 val widthPx = with(LocalDensity.current) { maxWidth.roundToPx() }
@@ -296,8 +295,6 @@ fun InlinePdfPreview(state: PdfPreviewState, outerPadding: PaddingValues, onLoad
     }
 }
 
-/** Said of a PDF whose copy left the cache again right after it was loaded again (see [ReloadOnce]). */
-private const val PDF_GONE = "The PDF couldn't be saved. Open it again."
 
 /**
  * Loads a PDF again whose copy left the cache, but only once: if the copy is gone again at once (the cache full, the
@@ -360,7 +357,7 @@ fun PdfFullscreenContent(state: PdfPreviewState?, title: String, onBack: () -> U
             }
             is PdfPreviewState.Loading -> {
                 val total = state.totalBytes?.takeIf { it > 0 }
-                FullscreenPdfMessage(stringResource(R.string.media_loading_the_pdf, formatSize(state.loadedBytes)) + total?.let { " of ${formatSize(it)}" }.orEmpty())
+                FullscreenPdfMessage(loadingPdfText(state.loadedBytes, total))
                 if (total != null) {
                     LinearProgressIndicator(progress = { (state.loadedBytes.toFloat() / total).coerceIn(0f, 1f) }, modifier = top)
                 } else {
@@ -372,12 +369,12 @@ fun PdfFullscreenContent(state: PdfPreviewState?, title: String, onBack: () -> U
                 OpenedPdf.Opening -> LinearProgressIndicator(modifier = top)
                 // Its copy left the cache: loaded again, once
                 OpenedPdf.Gone -> if (reload.used) {
-                    FullscreenPdfMessage(PDF_GONE)
+                    FullscreenPdfMessage(stringResource(R.string.media_pdf_gone))
                 } else {
                     LinearProgressIndicator(modifier = top)
                     LaunchedEffect(Unit) { reload.use(onLoad) }
                 }
-                OpenedPdf.Unreadable -> FullscreenPdfMessage(UNREADABLE_PDF)
+                OpenedPdf.Unreadable -> FullscreenPdfMessage(stringResource(R.string.media_pdf_unreadable))
                 is OpenedPdf.Open -> ZoomablePages(opened.document)
             }
         }
@@ -502,6 +499,12 @@ private fun PdfBarSlot(modifier: Modifier, content: @Composable () -> Unit) {
     }
 }
 
+/** How much of the PDF is loaded, of its size when that's known. */
+@Composable
+private fun loadingPdfText(loadedBytes: Long, totalBytes: Long?): String =
+    if (totalBytes != null) stringResource(R.string.media_loading_the_pdf_of, formatSize(loadedBytes), formatSize(totalBytes))
+    else stringResource(R.string.media_loading_the_pdf, formatSize(loadedBytes))
+
 // ---- Previews ----
 
 /**
@@ -546,7 +549,7 @@ private fun InlinePdfPreviewPreview() {
             InlinePdfPreview(PdfPreviewState.Ready(File("sample.pdf")), padding, onLoad = {}, onFullScreen = {})
             InlinePdfPreview(PdfPreviewState.Large(24_117_248), padding, onLoad = {}, onFullScreen = {})
             InlinePdfPreview(PdfPreviewState.Loading(6_291_456, 24_117_248), padding, onLoad = {}, onFullScreen = {})
-            InlinePdfPreview(PdfPreviewState.Failed(UNREADABLE_PDF), padding, onLoad = {}, onFullScreen = {})
+            InlinePdfPreview(PdfPreviewState.Failed(stringResource(R.string.media_pdf_unreadable)), padding, onLoad = {}, onFullScreen = {})
         }
     }
 }

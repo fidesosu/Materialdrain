@@ -1,5 +1,6 @@
 package tools.senko.materialdrain.ui.media
 
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -233,7 +234,7 @@ internal fun QueueButton(open: Boolean, count: Int, onClick: () -> Unit, modifie
     IconButton(onClick = onClick, modifier = modifier) {
         Icon(
             Icons.Filled.QueueMusic,
-            contentDescription = if (open) stringResource(R.string.media_hide_the_queue) else stringResource(R.string.media_queue_songs, count),
+            contentDescription = if (open) stringResource(R.string.media_hide_the_queue) else pluralStringResource(R.plurals.media_queue_songs, count, count),
             tint = if (open) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
         )
     }

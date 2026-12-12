@@ -750,7 +750,7 @@ class DownloadManager(
                     else -> TransferOutcome.FAILED
                 }
                 val message = when (outcome) {
-                    TransferOutcome.COMPLETED -> application.getString(R.string.files_files_downloaded, files.size)
+                    TransferOutcome.COMPLETED -> application.resources.getQuantityString(R.plurals.files_files_downloaded, files.size, files.size)
                     TransferOutcome.FAILED -> application.getString(R.string.files_of_files_downloaded, savedFiles, files.size)
                     TransferOutcome.CANCELLED -> null
                 }
