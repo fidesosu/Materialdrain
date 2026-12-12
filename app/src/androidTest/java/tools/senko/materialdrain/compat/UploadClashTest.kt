@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.uiautomator.By
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -17,7 +18,8 @@ import java.io.File
 
 /**
  * Uploads into a folder of the filesystem, by the names the host is asked to store them under: no file replaces another
- * without a question, also when two picked ones share a name, or the folder isn't listed yet.
+ * without a question, also when two picked ones share a name, or the folder isn't listed yet. And the text editor of the
+ * ⋮ menu, which asks before it drops a text.
  */
 @RunWith(AndroidJUnit4::class)
 class UploadClashTest {
@@ -105,5 +107,36 @@ class UploadClashTest {
         assertEquals(emptyList<String>(), uploaded(0))
         // The question would wait for the next test: the app's state outlives its screen
         app.tap("Cancel")
+    }
+
+    @Test
+    fun theTextEditorAsksBeforeItDropsAText() {
+        app.start()
+        app.openFolder("Documents")
+        app.waitText("Budget 2026.xlsx")
+        app.openScreenMenu()
+        if (!app.shows(By.text("Upload text"), 1_000)) app.tap("New")
+        app.tap("Upload text")
+        app.waitText("Saved as text_")
+        Screenshots.capture("text-editor-empty")
+        assertFalse("Upload is on without a text", app.find(By.text("Upload"), "Upload").parent.isEnabled)
+
+        val fields = app.device.findObjects(By.clazz("android.widget.EditText"))
+        fields[0].text = "groceries"
+        fields[1].click()
+        Thread.sleep(1_500)
+        Screenshots.capture("text-editor-keyboard")
+        app.device.findObjects(By.clazz("android.widget.EditText"))[1].text = "milk, rice"
+        app.waitText("Saved as groceries.txt")
+        Screenshots.capture("text-editor-typed")
+
+        // Back first closes the keyboard, where it's open
+        app.device.pressBack()
+        if (!app.shows(By.text("Discard this text?"), 2_000)) app.device.pressBack()
+        app.waitText("Discard this text?")
+        Screenshots.capture("text-editor-discard")
+        app.tap("Keep editing")
+        app.tap("Upload")
+        assertEquals(listOf("me/Documents/groceries.txt"), uploaded(1))
     }
 }

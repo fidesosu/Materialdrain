@@ -1387,6 +1387,9 @@
         <item quantity="other">%1$d characters · %2$s</item>
     </plurals>
     <string name="browser_keep_both">Keep both</string>
+    <string name="browser_discard_this_text">Discard this text?</string>
+    <string name="browser_it_hasn_t_been_uploaded">It hasn\'t been uploaded.</string>
+    <string name="browser_saved_as">Saved as %1$s</string>
     <string name="media_load_the_pdf">Load the PDF</string>
     <string name="media_tap_to_load_the_pdf">Tap to load the PDF · About %1$s</string>
     <string name="media_loading_the_pdf_of">Loading the PDF · %1$s of %2$s</string>
