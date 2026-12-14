@@ -23,10 +23,10 @@ private const val TAG_FS_API = "PIXEL_API_SERVICE"
 /** Pixeldrain filesystem API: every /filesystem endpoint. Paths include the bucket, e.g. "me/photos/a.png". */
 interface PixeldrainFilesystemApi {
 
-    suspend fun getFilesystemPath(apiKey: String, fsPath: String): ApiResponse<FilesystemListResponse>
+    suspend fun getFilesystemPath(apiKey: String, fsPath: String): PixeldrainResult<FilesystemListResponse>
 
     /** The raw answer of ?zip_info for the archive at [fsPath]. Errors come back in the answer too, see ZipInfo. */
-    suspend fun getZipInfo(apiKey: String, fsPath: String): ApiResponse<String>
+    suspend fun getZipInfo(apiKey: String, fsPath: String): PixeldrainResult<String>
 
     /** One file inside the archive at [fsPath]; [entryPath] is as ?zip_file takes it, with its leading slash. */
     suspend fun downloadZipEntry(
@@ -35,14 +35,14 @@ interface PixeldrainFilesystemApi {
         entryPath: String,
         outputStream: OutputStream,
         onProgress: (bytesRead: Long, totalBytes: Long?) -> Unit
-    ): ApiResponse<Long>
+    ): PixeldrainResult<Long>
 
     suspend fun downloadFile(
         apiKey: String,
         fsPath: String,
         outputStream: OutputStream,
         onProgress: (bytesRead: Long, totalBytes: Long?) -> Unit
-    ): ApiResponse<Long>
+    ): PixeldrainResult<Long>
 
     /** ?bulk_download: the directory at [fsPath] and everything in it as one zip archive. */
     suspend fun downloadDirectoryZip(
@@ -50,7 +50,7 @@ interface PixeldrainFilesystemApi {
         fsPath: String,
         outputStream: OutputStream,
         onProgress: (bytesRead: Long, totalBytes: Long?) -> Unit
-    ): ApiResponse<Long>
+    ): PixeldrainResult<Long>
 
     /** PUT: writes (or overwrites) the file at [fsPath], the last path component being the file name. */
     suspend fun uploadFileFromUri(
@@ -60,26 +60,26 @@ interface PixeldrainFilesystemApi {
         context: Context,
         makeParents: Boolean = false,
         onProgress: (bytesSent: Long, totalBytes: Long?) -> Unit
-    ): ApiResponse<FileUploadResponse>
+    ): PixeldrainResult<FileUploadResponse>
 
     /** POST action mkdir / mkdirall. */
-    suspend fun createDirectory(apiKey: String, fsPath: String, makeParents: Boolean = false): ApiResponse<FileUploadResponse>
+    suspend fun createDirectory(apiKey: String, fsPath: String, makeParents: Boolean = false): PixeldrainResult<FileUploadResponse>
 
     /** POST action rename. Also moves a node when the target lies in another directory. */
-    suspend fun renameNode(apiKey: String, fsPath: String, targetPath: String, makeParents: Boolean = false): ApiResponse<FileUploadResponse>
+    suspend fun renameNode(apiKey: String, fsPath: String, targetPath: String, makeParents: Boolean = false): PixeldrainResult<FileUploadResponse>
 
-    suspend fun deleteNode(apiKey: String, fsPath: String, recursive: Boolean = false): ApiResponse<FileUploadResponse>
+    suspend fun deleteNode(apiKey: String, fsPath: String, recursive: Boolean = false): PixeldrainResult<FileUploadResponse>
 
     /** POST action import: copies files from the pixeldrain file list into the directory at [fsPath]. */
-    suspend fun importFiles(apiKey: String, fsPath: String, sourceFileIds: List<String>): ApiResponse<FileUploadResponse>
+    suspend fun importFiles(apiKey: String, fsPath: String, sourceFileIds: List<String>): PixeldrainResult<FileUploadResponse>
 }
 
 class PixeldrainFilesystemApiImpl(private val http: PixeldrainHttpClient) : PixeldrainFilesystemApi {
 
     private fun apiKeyMissing(message: String) =
-        ApiResponse.Error<FileUploadResponse>(FileUploadResponse(success = false, value = "api_key_missing", message = message))
+        PixeldrainResult.Error<FileUploadResponse>(FileUploadResponse(success = false, value = "api_key_missing", message = message))
 
-    override suspend fun getZipInfo(apiKey: String, fsPath: String): ApiResponse<String> {
+    override suspend fun getZipInfo(apiKey: String, fsPath: String): PixeldrainResult<String> {
         val request = Request.Builder()
             .url(http.filesystemUrl(fsPath).addQueryParameter("zip_info", "").build())
             .header(HttpHeaders.AcceptEncoding, "identity")
@@ -89,9 +89,9 @@ class PixeldrainFilesystemApiImpl(private val http: PixeldrainHttpClient) : Pixe
         // Off the main thread, and cancelled with the details. Read whatever the status: a file which can't be read says
         // why in the body
         return try {
-            ApiResponse.Success(http.send(request).bodyText)
+            PixeldrainResult.Success(http.send(request).bodyText)
         } catch (e: IOException) {
-            ApiResponse.Error(FileUploadResponse(success = false, value = "network_error", message = e.message ?: "The archive couldn't be read."))
+            PixeldrainResult.Error(FileUploadResponse(success = false, value = "network_error", message = e.message ?: "The archive couldn't be read."))
         }
     }
 
@@ -101,7 +101,7 @@ class PixeldrainFilesystemApiImpl(private val http: PixeldrainHttpClient) : Pixe
         entryPath: String,
         outputStream: OutputStream,
         onProgress: (bytesRead: Long, totalBytes: Long?) -> Unit
-    ): ApiResponse<Long> {
+    ): PixeldrainResult<Long> {
         val request = Request.Builder()
             .url(http.filesystemUrl(fsPath).addQueryParameter("zip_file", entryPath).build())
             .header(HttpHeaders.AcceptEncoding, "identity")
@@ -111,9 +111,9 @@ class PixeldrainFilesystemApiImpl(private val http: PixeldrainHttpClient) : Pixe
         return http.downloadToStream(request, outputStream, onProgress)
     }
 
-    override suspend fun getFilesystemPath(apiKey: String, fsPath: String): ApiResponse<FilesystemListResponse> {
+    override suspend fun getFilesystemPath(apiKey: String, fsPath: String): PixeldrainResult<FilesystemListResponse> {
         if (apiKey.isBlank()) {
-            return ApiResponse.Error(FileUploadResponse(success = false, value = "api_key_missing", message = "Log in first."))
+            return PixeldrainResult.Error(FileUploadResponse(success = false, value = "api_key_missing", message = "Log in first."))
         }
         val actualPath = fsPath.ifBlank { "me" }
 
@@ -131,15 +131,15 @@ class PixeldrainFilesystemApiImpl(private val http: PixeldrainHttpClient) : Pixe
                 }
             }.execute { response: HttpResponse ->
                 if (response.status == HttpStatusCode.OK) {
-                    ApiResponse.Success(response.body<FilesystemListResponse>())
+                    PixeldrainResult.Success(response.body<FilesystemListResponse>())
                 } else {
-                    ApiResponse.Error(http.parseError(response, "filesystem_api_error"))
+                    PixeldrainResult.Error(http.parseError(response, "filesystem_api_error"))
                 }
             }
         } catch (e: Exception) {
             Log.e(TAG_FS_API, "Exception for GET filesystem path '$actualPath': ${e.message}", e)
             val errorMsg = e.message ?: "Couldn't reach Pixeldrain."
-            ApiResponse.Error(FileUploadResponse(success = false, value = "network_exception_filesystem_path", message = errorMsg))
+            PixeldrainResult.Error(FileUploadResponse(success = false, value = "network_exception_filesystem_path", message = errorMsg))
         }
     }
 
@@ -148,9 +148,9 @@ class PixeldrainFilesystemApiImpl(private val http: PixeldrainHttpClient) : Pixe
         fsPath: String,
         outputStream: OutputStream,
         onProgress: (bytesRead: Long, totalBytes: Long?) -> Unit
-    ): ApiResponse<Long> {
+    ): PixeldrainResult<Long> {
         if (fsPath.isBlank()) {
-            return ApiResponse.Error(FileUploadResponse(success = false, value = "path_missing", message = "A path is required to download a file."))
+            return PixeldrainResult.Error(FileUploadResponse(success = false, value = "path_missing", message = "A path is required to download a file."))
         }
         val request = Request.Builder()
             .url(http.filesystemUrl(fsPath).addQueryParameter("attach", "").build())
@@ -166,9 +166,9 @@ class PixeldrainFilesystemApiImpl(private val http: PixeldrainHttpClient) : Pixe
         fsPath: String,
         outputStream: OutputStream,
         onProgress: (bytesRead: Long, totalBytes: Long?) -> Unit
-    ): ApiResponse<Long> {
+    ): PixeldrainResult<Long> {
         if (fsPath.isBlank()) {
-            return ApiResponse.Error(FileUploadResponse(success = false, value = "path_missing", message = "A path is required to download a folder."))
+            return PixeldrainResult.Error(FileUploadResponse(success = false, value = "path_missing", message = "A path is required to download a folder."))
         }
         val request = Request.Builder()
             .url(http.filesystemUrl(fsPath).addQueryParameter("bulk_download", "").build())
@@ -186,7 +186,7 @@ class PixeldrainFilesystemApiImpl(private val http: PixeldrainHttpClient) : Pixe
         context: Context,
         makeParents: Boolean,
         onProgress: (bytesSent: Long, totalBytes: Long?) -> Unit
-    ): ApiResponse<FileUploadResponse> {
+    ): PixeldrainResult<FileUploadResponse> {
         if (apiKey.isBlank()) return apiKeyMissing("Log in first.")
 
         val url = http.filesystemUrl(fsPath).apply { if (makeParents) addQueryParameter("make_parents", "true") }.build()
@@ -194,14 +194,14 @@ class PixeldrainFilesystemApiImpl(private val http: PixeldrainHttpClient) : Pixe
         return execute(request, "File uploaded.", "filesystem_upload", "network_exception_filesystem_upload")
     }
 
-    override suspend fun createDirectory(apiKey: String, fsPath: String, makeParents: Boolean): ApiResponse<FileUploadResponse> =
+    override suspend fun createDirectory(apiKey: String, fsPath: String, makeParents: Boolean): PixeldrainResult<FileUploadResponse> =
         postAction(
             apiKey, fsPath,
             listOf("action" to if (makeParents) "mkdirall" else "mkdir"),
             successMessage = "Folder created.", actionName = "mkdir"
         )
 
-    override suspend fun renameNode(apiKey: String, fsPath: String, targetPath: String, makeParents: Boolean): ApiResponse<FileUploadResponse> =
+    override suspend fun renameNode(apiKey: String, fsPath: String, targetPath: String, makeParents: Boolean): PixeldrainResult<FileUploadResponse> =
         postAction(
             apiKey, fsPath,
             buildList {
@@ -212,16 +212,16 @@ class PixeldrainFilesystemApiImpl(private val http: PixeldrainHttpClient) : Pixe
             successMessage = "Item renamed.", actionName = "rename"
         )
 
-    override suspend fun deleteNode(apiKey: String, fsPath: String, recursive: Boolean): ApiResponse<FileUploadResponse> {
+    override suspend fun deleteNode(apiKey: String, fsPath: String, recursive: Boolean): PixeldrainResult<FileUploadResponse> {
         if (apiKey.isBlank()) return apiKeyMissing("Log in first.")
         val url = http.filesystemUrl(fsPath).apply { if (recursive) addQueryParameter("recursive", "true") }.build()
         val request = Request.Builder().url(url).header(HttpHeaders.Authorization, http.basicAuth(apiKey)).delete().build()
         return execute(request, "Item deleted.", "filesystem_delete", "network_exception_filesystem_delete")
     }
 
-    override suspend fun importFiles(apiKey: String, fsPath: String, sourceFileIds: List<String>): ApiResponse<FileUploadResponse> {
+    override suspend fun importFiles(apiKey: String, fsPath: String, sourceFileIds: List<String>): PixeldrainResult<FileUploadResponse> {
         if (sourceFileIds.isEmpty()) {
-            return ApiResponse.Error(FileUploadResponse(success = false, value = "no_source_files", message = "No source file IDs provided for import."))
+            return PixeldrainResult.Error(FileUploadResponse(success = false, value = "no_source_files", message = "No source file IDs provided for import."))
         }
         return postAction(
             apiKey, fsPath,
@@ -236,7 +236,7 @@ class PixeldrainFilesystemApiImpl(private val http: PixeldrainHttpClient) : Pixe
         params: List<Pair<String, String>>,
         successMessage: String,
         actionName: String
-    ): ApiResponse<FileUploadResponse> {
+    ): PixeldrainResult<FileUploadResponse> {
         if (apiKey.isBlank()) return apiKeyMissing("Log in first.")
         val form = FormBody.Builder().apply { params.forEach { (name, value) -> add(name, value) } }.build()
         val request = Request.Builder()
@@ -252,14 +252,14 @@ class PixeldrainFilesystemApiImpl(private val http: PixeldrainHttpClient) : Pixe
         successMessage: String,
         errorFallback: String,
         networkErrorCode: String
-    ): ApiResponse<FileUploadResponse> {
+    ): PixeldrainResult<FileUploadResponse> {
         return try {
             http.mutationResult(http.send(request), successMessage, "${errorFallback}_failed_status")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG_FS_API, "Exception during ${request.method} ${request.url}: ${e.message}", e)
-            ApiResponse.Error(FileUploadResponse(success = false, value = networkErrorCode, message = e.message ?: "Network request failed"))
+            PixeldrainResult.Error(FileUploadResponse(success = false, value = networkErrorCode, message = e.message ?: "Network request failed"))
         }
     }
 }

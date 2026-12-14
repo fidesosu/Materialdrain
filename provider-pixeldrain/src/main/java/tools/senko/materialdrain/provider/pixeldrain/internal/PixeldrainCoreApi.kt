@@ -35,7 +35,7 @@ interface PixeldrainCoreApi {
         onProgress: (bytesSent: Long, totalBytes: Long?) -> Unit
     ): FileUploadResponse
 
-    suspend fun getFileInfo(fileId: String, apiKey: String?): ApiResponse<FileInfoResponse>
+    suspend fun getFileInfo(fileId: String, apiKey: String?): PixeldrainResult<FileInfoResponse>
 
     /** [fileId] may hold several comma separated IDs, the server then answers with a zip archive. */
     suspend fun downloadFileToOutputStream(
@@ -43,23 +43,23 @@ interface PixeldrainCoreApi {
         outputStream: java.io.OutputStream,
         apiKey: String? = null,
         onProgress: (bytesRead: Long, totalBytes: Long?) -> Unit
-    ): ApiResponse<Long>
+    ): PixeldrainResult<Long>
 
-    suspend fun deleteFile(apiKey: String, fileId: String): ApiResponse<FileUploadResponse>
+    suspend fun deleteFile(apiKey: String, fileId: String): PixeldrainResult<FileUploadResponse>
 
-    suspend fun getList(listId: String, apiKey: String?): ApiResponse<ListInfoResponse>
+    suspend fun getList(listId: String, apiKey: String?): PixeldrainResult<ListInfoResponse>
 
     /** POST /list: creates a list of the given files, linked to the account of [apiKey]. The id of the list is in the result. */
-    suspend fun createList(apiKey: String, title: String, fileIds: List<String>): ApiResponse<FileUploadResponse>
+    suspend fun createList(apiKey: String, title: String, fileIds: List<String>): PixeldrainResult<FileUploadResponse>
 
     /**
      * PUT /list/{id}: replaces the title and the files of an existing list, the id (and so the link) stays the
      * same. The endpoint is not in the published API documentation, the request has the shape of [createList].
      */
-    suspend fun updateList(apiKey: String, listId: String, title: String, fileIds: List<String>): ApiResponse<FileUploadResponse>
+    suspend fun updateList(apiKey: String, listId: String, title: String, fileIds: List<String>): PixeldrainResult<FileUploadResponse>
 
     /** DELETE /list/{id}: removes the list itself, the files in it are not touched. */
-    suspend fun deleteList(apiKey: String, listId: String): ApiResponse<FileUploadResponse>
+    suspend fun deleteList(apiKey: String, listId: String): PixeldrainResult<FileUploadResponse>
 }
 
 class PixeldrainCoreApiImpl(private val http: PixeldrainHttpClient) : PixeldrainCoreApi {
@@ -95,7 +95,7 @@ class PixeldrainCoreApiImpl(private val http: PixeldrainHttpClient) : Pixeldrain
         }
     }
 
-    override suspend fun getFileInfo(fileId: String, apiKey: String?): ApiResponse<FileInfoResponse> {
+    override suspend fun getFileInfo(fileId: String, apiKey: String?): PixeldrainResult<FileInfoResponse> {
         return try {
             http.ktor.prepareGet {
                 url {
@@ -110,15 +110,15 @@ class PixeldrainCoreApiImpl(private val http: PixeldrainHttpClient) : Pixeldrain
                 }
             }.execute { response: HttpResponse ->
                 if (response.status == HttpStatusCode.OK) {
-                    ApiResponse.Success(response.body<FileInfoResponse>())
+                    PixeldrainResult.Success(response.body<FileInfoResponse>())
                 } else {
-                    ApiResponse.Error(http.parseError(response, "file_info_failed_status"))
+                    PixeldrainResult.Error(http.parseError(response, "file_info_failed_status"))
                 }
             }
         } catch (e: Exception) {
             Log.e(TAG_CORE_API, "Exception for GET file info: ${e.message}", e)
             val errorMsg = e.message ?: "Couldn't reach Pixeldrain."
-            ApiResponse.Error(FileUploadResponse(success = false, value = "network_exception_file_info", message = errorMsg))
+            PixeldrainResult.Error(FileUploadResponse(success = false, value = "network_exception_file_info", message = errorMsg))
         }
     }
 
@@ -127,9 +127,9 @@ class PixeldrainCoreApiImpl(private val http: PixeldrainHttpClient) : Pixeldrain
         outputStream: java.io.OutputStream,
         apiKey: String?,
         onProgress: (bytesRead: Long, totalBytes: Long?) -> Unit
-    ): ApiResponse<Long> {
+    ): PixeldrainResult<Long> {
         if (fileId.isBlank()) {
-            return ApiResponse.Error(FileUploadResponse(success = false, value = "file_id_missing", message = "File ID is required to download a file."))
+            return PixeldrainResult.Error(FileUploadResponse(success = false, value = "file_id_missing", message = "File ID is required to download a file."))
         }
         // "identity" stops OkHttp from transparently gzipping, which would hide the real Content-Length.
         val request = Request.Builder()
@@ -141,12 +141,12 @@ class PixeldrainCoreApiImpl(private val http: PixeldrainHttpClient) : Pixeldrain
         return http.downloadToStream(request, outputStream, onProgress)
     }
 
-    override suspend fun deleteFile(apiKey: String, fileId: String): ApiResponse<FileUploadResponse> {
+    override suspend fun deleteFile(apiKey: String, fileId: String): PixeldrainResult<FileUploadResponse> {
         if (apiKey.isBlank()) {
-            return ApiResponse.Error(FileUploadResponse(success = false, value = "api_key_missing", message = "Log in first."))
+            return PixeldrainResult.Error(FileUploadResponse(success = false, value = "api_key_missing", message = "Log in first."))
         }
         if (fileId.isBlank()) {
-            return ApiResponse.Error(FileUploadResponse(success = false, value = "file_id_missing", message = "File ID is required to delete a file."))
+            return PixeldrainResult.Error(FileUploadResponse(success = false, value = "file_id_missing", message = "File ID is required to delete a file."))
         }
         return try {
             http.ktor.prepareDelete {
@@ -161,24 +161,24 @@ class PixeldrainCoreApiImpl(private val http: PixeldrainHttpClient) : Pixeldrain
             }.execute { response: HttpResponse ->
                 val responseBody = http.parseError(response, "delete_failed_status")
                 if (response.status.value in 200..299 && responseBody.success) {
-                    ApiResponse.Success(responseBody)
+                    PixeldrainResult.Success(responseBody)
                 } else {
-                    ApiResponse.Error(responseBody)
+                    PixeldrainResult.Error(responseBody)
                 }
             }
         } catch (e: Exception) {
             Log.e(TAG_CORE_API, "Exception during DELETE file: ${e.message}", e)
             val errorMsg = e.message ?: "Couldn't reach Pixeldrain."
-            ApiResponse.Error(FileUploadResponse(success = false, value = "network_exception_delete_file", message = errorMsg))
+            PixeldrainResult.Error(FileUploadResponse(success = false, value = "network_exception_delete_file", message = errorMsg))
         }
     }
 
-    override suspend fun createList(apiKey: String, title: String, fileIds: List<String>): ApiResponse<FileUploadResponse> {
+    override suspend fun createList(apiKey: String, title: String, fileIds: List<String>): PixeldrainResult<FileUploadResponse> {
         if (apiKey.isBlank()) {
-            return ApiResponse.Error(FileUploadResponse(success = false, value = "api_key_missing", message = "Log in first."))
+            return PixeldrainResult.Error(FileUploadResponse(success = false, value = "api_key_missing", message = "Log in first."))
         }
         if (fileIds.isEmpty()) {
-            return ApiResponse.Error(FileUploadResponse(success = false, value = "cannot_create_empty_list", message = "You cannot make a list with no files."))
+            return PixeldrainResult.Error(FileUploadResponse(success = false, value = "cannot_create_empty_list", message = "You cannot make a list with no files."))
         }
         val request = Request.Builder()
             .url(http.apiUrl("list").build())
@@ -188,15 +188,15 @@ class PixeldrainCoreApiImpl(private val http: PixeldrainHttpClient) : Pixeldrain
         return try {
             val raw = http.send(request)
             if (raw.code == HttpStatusCode.Created.value) {
-                ApiResponse.Success(http.json.decodeFromString<FileUploadResponse>(raw.bodyText))
+                PixeldrainResult.Success(http.json.decodeFromString<FileUploadResponse>(raw.bodyText))
             } else {
-                ApiResponse.Error(http.parseError(raw.code, raw.bodyText, "create_list_failed_status"))
+                PixeldrainResult.Error(http.parseError(raw.code, raw.bodyText, "create_list_failed_status"))
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG_CORE_API, "Exception during POST list: ${e.message}", e)
-            ApiResponse.Error(FileUploadResponse(success = false, value = "network_exception_create_list", message = e.message ?: "Network request failed"))
+            PixeldrainResult.Error(FileUploadResponse(success = false, value = "network_exception_create_list", message = e.message ?: "Network request failed"))
         }
     }
 
@@ -206,12 +206,12 @@ class PixeldrainCoreApiImpl(private val http: PixeldrainHttpClient) : Pixeldrain
         putJsonArray("files") { fileIds.forEach { id -> add(buildJsonObject { put("id", id) }) } }
     }.toString().toRequestBody("application/json".toMediaType())
 
-    override suspend fun updateList(apiKey: String, listId: String, title: String, fileIds: List<String>): ApiResponse<FileUploadResponse> {
+    override suspend fun updateList(apiKey: String, listId: String, title: String, fileIds: List<String>): PixeldrainResult<FileUploadResponse> {
         if (apiKey.isBlank()) {
-            return ApiResponse.Error(FileUploadResponse(success = false, value = "api_key_missing", message = "Log in first."))
+            return PixeldrainResult.Error(FileUploadResponse(success = false, value = "api_key_missing", message = "Log in first."))
         }
         if (fileIds.isEmpty()) {
-            return ApiResponse.Error(FileUploadResponse(success = false, value = "cannot_create_empty_list", message = "A list cannot have no files."))
+            return PixeldrainResult.Error(FileUploadResponse(success = false, value = "cannot_create_empty_list", message = "A list cannot have no files."))
         }
         val request = Request.Builder()
             .url(http.apiUrl("list", listId).build())
@@ -221,9 +221,9 @@ class PixeldrainCoreApiImpl(private val http: PixeldrainHttpClient) : Pixeldrain
         return sendListMutation(request, "Changed the list.", "update_list_failed_status", "network_exception_update_list")
     }
 
-    override suspend fun deleteList(apiKey: String, listId: String): ApiResponse<FileUploadResponse> {
+    override suspend fun deleteList(apiKey: String, listId: String): PixeldrainResult<FileUploadResponse> {
         if (apiKey.isBlank()) {
-            return ApiResponse.Error(FileUploadResponse(success = false, value = "api_key_missing", message = "Log in first."))
+            return PixeldrainResult.Error(FileUploadResponse(success = false, value = "api_key_missing", message = "Log in first."))
         }
         val request = Request.Builder()
             .url(http.apiUrl("list", listId).build())
@@ -233,19 +233,19 @@ class PixeldrainCoreApiImpl(private val http: PixeldrainHttpClient) : Pixeldrain
         return sendListMutation(request, "Deleted the list.", "delete_list_failed_status", "network_exception_delete_list")
     }
 
-    private suspend fun sendListMutation(request: Request, successMessage: String, statusError: String, networkError: String): ApiResponse<FileUploadResponse> =
+    private suspend fun sendListMutation(request: Request, successMessage: String, statusError: String, networkError: String): PixeldrainResult<FileUploadResponse> =
         try {
             http.mutationResult(http.send(request), successMessage, statusError)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG_CORE_API, "Exception during ${request.method} list: ${e.message}", e)
-            ApiResponse.Error(FileUploadResponse(success = false, value = networkError, message = e.message ?: "Network request failed"))
+            PixeldrainResult.Error(FileUploadResponse(success = false, value = networkError, message = e.message ?: "Network request failed"))
         }
 
-    override suspend fun getList(listId: String, apiKey: String?): ApiResponse<ListInfoResponse> {
+    override suspend fun getList(listId: String, apiKey: String?): PixeldrainResult<ListInfoResponse> {
         if (listId.isBlank()) {
-            return ApiResponse.Error(FileUploadResponse(success = false, value = "list_id_missing", message = "List ID is required."))
+            return PixeldrainResult.Error(FileUploadResponse(success = false, value = "list_id_missing", message = "List ID is required."))
         }
         return try {
             http.ktor.prepareGet {
@@ -261,14 +261,14 @@ class PixeldrainCoreApiImpl(private val http: PixeldrainHttpClient) : Pixeldrain
                 }
             }.execute { response: HttpResponse ->
                 if (response.status == HttpStatusCode.OK) {
-                    ApiResponse.Success(response.body<ListInfoResponse>())
+                    PixeldrainResult.Success(response.body<ListInfoResponse>())
                 } else {
-                    ApiResponse.Error(http.parseError(response, "get_list_failed_status"))
+                    PixeldrainResult.Error(http.parseError(response, "get_list_failed_status"))
                 }
             }
         } catch (e: Exception) {
             Log.e(TAG_CORE_API, "Exception for GET list: ${e.message}", e)
-            ApiResponse.Error(FileUploadResponse(success = false, value = "network_exception_get_list", message = e.message ?: "Couldn't reach Pixeldrain."))
+            PixeldrainResult.Error(FileUploadResponse(success = false, value = "network_exception_get_list", message = e.message ?: "Couldn't reach Pixeldrain."))
         }
     }
 }

@@ -106,25 +106,25 @@ class PixeldrainHttpClient(private val logRequests: Boolean = false) {
         request: Request,
         outputStream: OutputStream,
         onProgress: (bytesRead: Long, totalBytes: Long?) -> Unit
-    ): ApiResponse<Long> {
+    ): PixeldrainResult<Long> {
         return try {
             okHttpClient.execute(request) { response ->
                 if (response.code == 200) {
                     try {
-                        ApiResponse.Success(response.body.copyTo(outputStream, onProgress))
+                        PixeldrainResult.Success(response.body.copyTo(outputStream, onProgress))
                     } catch (e: IOException) {
                         Log.e(TAG_HTTP, "IOException during stream copy: ${e.message}", e)
-                        ApiResponse.Error(FileUploadResponse(success = false, value = "download_stream_copy_error", message = e.message ?: "Error copying download stream"))
+                        PixeldrainResult.Error(FileUploadResponse(success = false, value = "download_stream_copy_error", message = e.message ?: "Error copying download stream"))
                     }
                 } else {
-                    ApiResponse.Error(parseError(response.code, response.body.string(), "download_failed_status"))
+                    PixeldrainResult.Error(parseError(response.code, response.body.string(), "download_failed_status"))
                 }
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG_HTTP, "Exception during download to stream: ${e.message}", e)
-            ApiResponse.Error(FileUploadResponse(success = false, value = "network_exception_file_download_stream", message = e.message ?: "Couldn't reach Pixeldrain."))
+            PixeldrainResult.Error(FileUploadResponse(success = false, value = "network_exception_file_download_stream", message = e.message ?: "Couldn't reach Pixeldrain."))
         }
     }
 
@@ -144,12 +144,12 @@ class PixeldrainHttpClient(private val logRequests: Boolean = false) {
         }
 
     /** Maps a buffered response of a modifying call to the common result type. */
-    internal fun mutationResult(raw: HttpResult, successMessage: String, errorFallback: String): ApiResponse<FileUploadResponse> =
+    internal fun mutationResult(raw: HttpResult, successMessage: String, errorFallback: String): PixeldrainResult<FileUploadResponse> =
         if (raw.isSuccessful) {
             // Success bodies are either the {success, value, message} object or a node object
             val parsed = try { json.decodeFromString<FileUploadResponse>(raw.bodyText) } catch (_: Exception) { null }
-            ApiResponse.Success(parsed ?: FileUploadResponse(success = true, value = "ok", message = successMessage))
+            PixeldrainResult.Success(parsed ?: FileUploadResponse(success = true, value = "ok", message = successMessage))
         } else {
-            ApiResponse.Error(parseError(raw.code, raw.bodyText, errorFallback))
+            PixeldrainResult.Error(parseError(raw.code, raw.bodyText, errorFallback))
         }
 }

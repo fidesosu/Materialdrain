@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import tools.senko.materialdrain.provider.pixeldrain.internal.ApiResponse
+import tools.senko.materialdrain.provider.pixeldrain.internal.PixeldrainResult
 import tools.senko.materialdrain.provider.pixeldrain.internal.FileUploadResponse
 import tools.senko.materialdrain.provider.pixeldrain.internal.LoginResult
 import tools.senko.materialdrain.provider.pixeldrain.internal.PixeldrainUserApi
@@ -76,7 +76,7 @@ class AuthViewModel(
         _uiState.update { it.copy(isBusy = true, errorMessage = null, infoMessage = null) }
         viewModelScope.launch {
             when (val response = userApi.login(username, password, totp, linkLoginUserId, linkLoginId)) {
-                is ApiResponse.Success -> when (val result = response.data) {
+                is PixeldrainResult.Success -> when (val result = response.data) {
                     is LoginResult.LoggedIn -> {
                         sessionManager.saveSession(result.session, username.trim())
                         _uiState.update {
@@ -91,7 +91,7 @@ class AuthViewModel(
                         it.copy(isBusy = false, loginLinkSent = true, infoMessage = resources.getString(R.string.settings_login_link_sent_paste_it))
                     }
                 }
-                is ApiResponse.Error -> _uiState.update {
+                is PixeldrainResult.Error -> _uiState.update {
                     it.copy(
                         isBusy = false,
                         otpRequired = it.otpRequired || response.errorDetails.value == "otp_required",
@@ -113,7 +113,7 @@ class AuthViewModel(
             _uiState.update {
                 AuthUiState(
                     activeSource = sessionManager.activeSource(),
-                    infoMessage = if (serverResult is ApiResponse.Error) resources.getString(R.string.settings_logged_out_here_the_server) else resources.getString(R.string.settings_logged_out)
+                    infoMessage = if (serverResult is PixeldrainResult.Error) resources.getString(R.string.settings_logged_out_here_the_server) else resources.getString(R.string.settings_logged_out)
                 )
             }
         }

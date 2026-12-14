@@ -1,6 +1,5 @@
 package tools.senko.materialdrain.provider.api
 
-import tools.senko.materialdrain.provider.api.ErrorCodes
 import android.content.Context
 import android.net.Uri
 import java.io.OutputStream

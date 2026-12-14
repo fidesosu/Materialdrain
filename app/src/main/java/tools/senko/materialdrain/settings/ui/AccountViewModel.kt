@@ -14,7 +14,7 @@ import kotlinx.coroutines.launch
 import tools.senko.materialdrain.UiMessages
 import tools.senko.materialdrain.auth.SessionManager
 import tools.senko.materialdrain.provider.pixeldrain.internal.ActivityEvent
-import tools.senko.materialdrain.provider.pixeldrain.internal.ApiResponse
+import tools.senko.materialdrain.provider.pixeldrain.internal.PixeldrainResult
 import tools.senko.materialdrain.provider.pixeldrain.internal.FileUploadResponse
 import tools.senko.materialdrain.provider.pixeldrain.internal.Invoice
 import tools.senko.materialdrain.provider.pixeldrain.internal.PixeldrainUserApi
@@ -275,7 +275,7 @@ class AccountViewModel(
         _uiState.update { it.copy(busy = it.busy + AccountTask.CREDIT) }
         viewModelScope.launch {
             when (val response = userApi.createInvoice(key, amountEur * 1_000_000, network, country.trim().uppercase())) {
-                is ApiResponse.Success -> {
+                is PixeldrainResult.Success -> {
                     response.data.checkoutUrl.takeIf { it.isNotBlank() }?.let { links.send(it) }
                     // Remembered for the next time, as the website does
                     userApi.updateUser(key, buildMap {
@@ -286,7 +286,7 @@ class AccountViewModel(
                     loadInvoices()
                     loadUser(quietly = true)
                 }
-                is ApiResponse.Error -> uiMessages.show(describe(response.errorDetails, resources), long = true)
+                is PixeldrainResult.Error -> uiMessages.show(describe(response.errorDetails, resources), long = true)
             }
             _uiState.update { it.copy(busy = it.busy - AccountTask.CREDIT) }
         }
@@ -295,8 +295,8 @@ class AccountViewModel(
     fun payInvoice(invoiceId: String) {
         viewModelScope.launch {
             when (val response = userApi.getInvoiceCheckoutUrl(key, invoiceId)) {
-                is ApiResponse.Success -> links.send(response.data)
-                is ApiResponse.Error -> uiMessages.show(describe(response.errorDetails, resources), long = true)
+                is PixeldrainResult.Success -> links.send(response.data)
+                is PixeldrainResult.Error -> uiMessages.show(describe(response.errorDetails, resources), long = true)
             }
             // An invoice whose payment is gone is cancelled by asking for it
             loadInvoices()
@@ -327,24 +327,24 @@ class AccountViewModel(
      */
     private fun perform(
         task: AccountTask,
-        request: suspend () -> ApiResponse<FileUploadResponse>,
+        request: suspend () -> PixeldrainResult<FileUploadResponse>,
         onSuccess: suspend () -> Unit
     ) {
         if (task in _uiState.value.busy) return
         _uiState.update { it.copy(busy = it.busy + task) }
         viewModelScope.launch {
             when (val response = request()) {
-                is ApiResponse.Success -> onSuccess()
-                is ApiResponse.Error -> uiMessages.show(describe(response.errorDetails, resources), long = true)
+                is PixeldrainResult.Success -> onSuccess()
+                is PixeldrainResult.Error -> uiMessages.show(describe(response.errorDetails, resources), long = true)
             }
             if (key.isNotBlank()) loadUser(quietly = true)
             _uiState.update { it.copy(busy = it.busy - task) }
         }
     }
 
-    private fun <T> ApiResponse<T>.toLoadable(): Loadable<T> = when (this) {
-        is ApiResponse.Success -> Loadable.Loaded(data)
-        is ApiResponse.Error -> Loadable.Failed(describe(errorDetails, resources), websiteOnly = errorDetails.value == WEBSITE_LOGIN_REQUIRED)
+    private fun <T> PixeldrainResult<T>.toLoadable(): Loadable<T> = when (this) {
+        is PixeldrainResult.Success -> Loadable.Loaded(data)
+        is PixeldrainResult.Error -> Loadable.Failed(describe(errorDetails, resources), websiteOnly = errorDetails.value == WEBSITE_LOGIN_REQUIRED)
     }
 
     private fun <T, R> Loadable<T>.map(transform: (T) -> R): Loadable<R> = when (this) {
