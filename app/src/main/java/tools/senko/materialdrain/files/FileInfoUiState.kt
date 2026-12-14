@@ -6,8 +6,8 @@ import tools.senko.materialdrain.settings.DataSaver
 import tools.senko.materialdrain.provider.api.StorageNode
 import tools.senko.materialdrain.provider.api.StorageRef
 
-/** The folder [inside] of the [archive], and its entries once they've loaded. */
-data class ArchiveView(val archive: StorageRef, val inside: String, val entries: List<StorageNode>?, val error: String?)
+/** What's in the [archive] whose details are shown: how many files and how big they are unpacked, once that's known. */
+data class ArchiveSummary(val archive: StorageRef, val fileCount: Int? = null, val unpackedBytes: Long = 0L, val error: String? = null)
 
 /**
  * A PDF's preview: too big to load without being asked for, loading into the app's cache, ready to be drawn from [file],
@@ -56,8 +56,8 @@ data class FileInfoUiState(
     val filterQuery: String = "",
     val showFilterInput: Boolean = false,
 
-    // The contents of an archive shown in the file details, see loadArchive
-    val archive: ArchiveView? = null,
+    // What's in the archive shown in the file details, see loadArchive
+    val archive: ArchiveSummary? = null,
 
     // The data saver holds the preview back (see DataSaver): nothing of it is loaded until loadPreview
     val previewHeld: Boolean = false,

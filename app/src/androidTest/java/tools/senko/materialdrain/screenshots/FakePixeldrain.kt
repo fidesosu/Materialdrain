@@ -58,7 +58,7 @@ class FakePixeldrain : Interceptor {
         "me/Music" to listOf("Night drive.mp3", "Ocean waves.flac", "Morning coffee.mp3"),
         "me/Documents" to listOf("Trip itinerary.pdf", "Budget 2026.xlsx", "Notes.txt", "Readme.md"),
         "me/Videos" to listOf("Weekend vlog.mp4"),
-        "me/Projects" to listOf("Project backup.zip", "Notes.txt")
+        "me/Projects" to listOf("Project backup.zip", "Locked.zip", "Notes.txt")
     )
 
     private val lists = listOf(
@@ -116,8 +116,10 @@ class FakePixeldrain : Interceptor {
             }
             api.size == 3 && api[0] == "file" && api[2] == "info" -> byId[api[1]]?.let { json(fileJson(it)) }
             api.size == 3 && api[0] == "file" && api[2] == "thumbnail" -> byId[api[1]]?.takeIf { it.thumb }?.let { picture(it.name, 256) }
+            // Inside a zip of the account, which only a config of a test asks for (see ArchiveBrowseTest)
+            api.size == 3 && api[0] == "file" && api[2] == "zip" -> byId[api[1]]?.let { filesystem(it.name, url.queryParameterNames, url.queryParameter("zip_file")) }
             api.size == 2 && api[0] == "file" -> byId[api[1]]?.let { content(it.name) }
-            api.firstOrNull() == "filesystem" -> filesystem(api.drop(1).joinToString("/"), url.queryParameterNames)
+            api.firstOrNull() == "filesystem" -> filesystem(api.drop(1).joinToString("/"), url.queryParameterNames, url.queryParameter("zip_file"))
             else -> null
         }
         if (answer == null) Log.w(TAG, "not answered: ${request.method} $url")
@@ -131,13 +133,14 @@ class FakePixeldrain : Interceptor {
             .toResponse(if (ignoreRanges) request.newBuilder().removeHeader("Range").build() else request)
     }
 
-    private fun filesystem(path: String, query: Set<String>): Answer? {
+    private fun filesystem(path: String, query: Set<String>, zipEntry: String?): Answer? {
         val name = path.substringAfterLast('/')
         return when {
             "thumbnail" in query -> if (isPicture(name)) picture(name, 256) else null
-            // Inside a zip: its entries, or one entry's text
+            // Inside a zip: its entries, or one of them by its path
+            "zip_info" in query && name == "Locked.zip" -> json("""{"success": false, "value": "encrypted", "message": "The archive has a password."}""")
             "zip_info" in query -> json(ZIP_INFO)
-            "zip_file" in query -> Answer(200, "text/plain", NOTES.toByteArray())
+            zipEntry != null -> content(zipEntry.substringAfterLast('/')) ?: Answer(200, "text/plain", NOTES.toByteArray())
             path in folders -> json(listing(path)).also { Thread.sleep(listingDelayMs) }
             "stat" in query -> null
             else -> content(name)
@@ -363,6 +366,8 @@ class FakePixeldrain : Interceptor {
               }},
               "docs": {"children": {"guide.md": {"size": 8410}, "screenshot.png": {"size": 245000}}},
               "assets": {"children": {"icon.svg": {"size": 2310}, "theme.json": {"size": 980}}},
+              "logs": {"size": 0},
+              ".gitkeep": {"size": 0},
               "README.md": {"size": 2400},
               "LICENSE": {"size": 1069},
               "settings.gradle.kts": {"size": 412}

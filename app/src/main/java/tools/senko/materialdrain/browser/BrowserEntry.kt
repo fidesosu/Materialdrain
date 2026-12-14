@@ -1,5 +1,6 @@
 package tools.senko.materialdrain.browser
 
+import tools.senko.materialdrain.files.BrowseMenuItem
 import tools.senko.materialdrain.ui.LocalListLook
 import tools.senko.materialdrain.ui.components.FileGridItem
 import tools.senko.materialdrain.util.formatApiDateTimeString
@@ -63,7 +64,8 @@ internal fun BrowserEntry(
     onShareLink: (String) -> Unit,
     onAddToQueue: (() -> Unit)? = null,
     downloadHasChoices: Boolean = node.isDirectory,
-    onShareFile: (() -> Unit)? = null
+    onShareFile: (() -> Unit)? = null,
+    onBrowse: (() -> Unit)? = null
 ) {
     // A list in the lists overview: its own page, when the host has one
     val folderLink = if (node.isDirectory && mode == BrowserMode.LISTS) shareUrl else null
@@ -88,7 +90,8 @@ internal fun BrowserEntry(
                 onMove = onMove,
                 onDelete = onDelete,
                 onAddToQueue = onAddToQueue,
-                onShareFile = onShareFile
+                onShareFile = onShareFile,
+                onBrowse = onBrowse
             )
             // Files and the files of a list: the shared file menu
             else -> FileItemMenu(
@@ -101,7 +104,8 @@ internal fun BrowserEntry(
                 onDelete = onDelete,
                 onRemoveFromList = if (mode == BrowserMode.LISTS && listCanEdit && openedList != null) onRemoveFromList else null,
                 onAddToQueue = onAddToQueue,
-                onShareFile = onShareFile
+                onShareFile = onShareFile,
+                onBrowse = onBrowse
             )
         }
     }
@@ -185,7 +189,9 @@ private fun FilesystemMenu(
     onDelete: () -> Unit,
     onAddToQueue: (() -> Unit)? = null,
     /** Shares the file itself, where it has no link ([shareUrl] null). */
-    onShareFile: (() -> Unit)? = null
+    onShareFile: (() -> Unit)? = null,
+    /** Opens an archive as a folder; null for what isn't one, or can't be. */
+    onBrowse: (() -> Unit)? = null
 ) {
     OverflowMenuButton(contentDescription = stringResource(R.string.browser_more_options_for, node.name)) { close ->
         // A folder's Download is a page of its own: each file on its own, or all in one zip. Remembered in the menu's
@@ -194,6 +200,7 @@ private fun FilesystemMenu(
         AppMenuPages(
             showSecondary = downloadPage,
             primary = {
+                onBrowse?.let { browse -> BrowseMenuItem { close(); browse() } }
                 if (node.isDirectory) {
                     DownloadMenuItem { downloadPage = true }
                 } else {

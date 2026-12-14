@@ -78,10 +78,9 @@ class DeviceArchivesTest {
 
     @Test
     fun listsAndReadsTheFilesInside() = runBlocking {
-        val top = archives.list(archive, "").ok()
-        assertEquals(listOf("notes", "picture.bin"), top.map { it.name })
-        val notes = archives.list(archive, "notes").ok()
-        assertEquals(listOf("readme.txt"), notes.map { it.name })
+        val entries = archives.entries(archive).ok()
+        assertEquals(listOf("notes/readme.txt" to false, "picture.bin" to false), entries.map { it.path to it.isDirectory })
+        assertEquals(listOf(text.size.toLong(), picture.size.toLong()), entries.map { it.size })
 
         for ((path, expected) in listOf("notes/readme.txt" to text, "picture.bin" to picture)) {
             val out = ByteArrayOutputStream()

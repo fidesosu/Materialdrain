@@ -165,13 +165,15 @@ class FileInfoViewModel(
     private fun provider(): StorageProvider = registry.resolve(configStore.activeProviderId.value)
 
     /** The public link of a node, or null when the active host has none. */
-    fun shareUrlFor(node: StorageNode): String? = provider().shareUrl(node)
+    fun shareUrlFor(node: StorageNode): String? = if (node.isInArchive) null else provider().shareUrl(node)
 
     /** The public link of the list with [listId], or null when the active host's lists have none. */
     fun listShareUrlFor(listId: String): String? = provider().listShareUrl(listId)
 
     /** The preview image of a node, from the active host; null when it has none. */
     fun thumbnailFor(node: StorageNode): String? {
+        // That would be reading the picture out of its archive for each row
+        if (node.isInArchive) return null
         val provider = provider()
         val thumbnail = provider.thumbnailUrl(node)
         // A host whose thumbnails are made on the device already (SMB shares) has nothing to improve on
@@ -202,10 +204,13 @@ class FileInfoViewModel(
     }
 
     /** The content of a node itself (for previews and the full screen view), from the active host. */
-    fun rawUrlFor(node: StorageNode): String? = provider().rawContentUrl(node, attachment = false)
+    fun rawUrlFor(node: StorageNode): String? = if (node.isInArchive) null else provider().rawContentUrl(node, attachment = false)
+
+    /** Whether the active host lets [node] be deleted: not a file inside an archive, which is only read. */
+    fun canDelete(node: StorageNode): Boolean = !node.isInArchive && canDeleteFiles()
 
     /** Whether the active host lets its files be deleted. */
-    fun canDeleteFiles(): Boolean = ProviderCapability.DELETE in provider().capabilities && ProviderCapability.DELETE !in tabLimits
+    private fun canDeleteFiles(): Boolean = ProviderCapability.DELETE in provider().capabilities && ProviderCapability.DELETE !in tabLimits
 
     /** The key the UI needs, only the built-in Pixeldrain has one. */
     private fun apiKeyForUi(): String =
@@ -512,7 +517,7 @@ class FileInfoViewModel(
                 return@launch
             }
             _uiState.update { it.copy(fileInfo = full, fileInfoCompleting = false) }
-            if (full.previewMimeType() != node.previewMimeType()) showPreview(full, withArchive = showsArchive(full))
+            if (full.previewMimeType() != node.previewMimeType()) showPreview(full)
         }
     }
 
@@ -543,7 +548,7 @@ class FileInfoViewModel(
                     _uiState.update { it.copy(isLoadingFileInfo = false, fileInfo = response.data) }
                     appSettings.openedFile = SavedOpenedFile(configStore.activeProviderId.value, fileId, "")
                     // Only fetch text preview if the main file info call was successful
-                    showPreview(response.data, withArchive = showsArchive(response.data))
+                    showPreview(response.data)
                 }
                 is ApiResponse.Error -> {
                     _uiState.update {
@@ -558,12 +563,6 @@ class FileInfoViewModel(
         }
     }
 
-    /** Shows the folder [inside] of the archive in the details (its top when empty). */
-    fun openArchiveFolder(inside: String) {
-        val archive = uiState.value.archive?.archive ?: return
-        loadArchive(archive, inside)
-    }
-
     /**
      * What the tab the files are opened from takes away (see ScreenConfig.disabledCapabilities): looking inside archives,
      * deleting. Set by the screen whenever another tab is shown.
@@ -575,43 +574,34 @@ class FileInfoViewModel(
     }
 
     /**
-     * Whether the details show what's inside [node]: an archive the host can reach to look inside (Pixeldrain only can for
-     * the filesystem's, not the files of the account), or a zip the app can read in parts itself (see archivesOf), unless
-     * the tab it's opened from leaves that out.
+     * How what's inside [node] can be browsed (see archiveRefOf): an archive the host can look inside (Pixeldrain only can
+     * for the filesystem's, not the files of the account), or a zip the app can read in parts itself. Null when it can't,
+     * or when the tab it's opened from leaves that out.
      */
-    fun showsArchive(node: StorageNode): Boolean =
-        isArchiveName(node.name) && ProviderCapability.ARCHIVE_BROWSE !in tabLimits && archivesOf(provider(), application.resources)?.canOpen(node.ref) == true
+    fun archiveRefOf(node: StorageNode): StorageRef? =
+        if (ProviderCapability.ARCHIVE_BROWSE in tabLimits) null else archiveRefOf(provider(), node, application.resources)
 
-    /** Lists the folder [inside] of the [archive] for the details, see FileDetailsScreen. */
-    private fun loadArchive(archive: StorageRef, inside: String) {
-        val archives = archivesOf(provider(), application.resources) ?: return
+    /** Looks through [archive] for what the details say of it, which makes browsing it quick as well (see ArchiveIndexes). */
+    private fun loadArchive(archive: StorageRef) {
         archiveJob?.cancel()
-        _uiState.update { it.copy(archive = ArchiveView(archive, inside, entries = null, error = null)) }
+        _uiState.update { it.copy(archive = ArchiveSummary(archive)) }
         archiveJob = viewModelScope.launch {
-            // Off the main thread, whether or not the host's own call already is
-            val result = withContext(Dispatchers.IO) { archives.list(archive, inside) }
+            val result = ArchiveIndexes.of(provider(), archive, application.resources)
             _uiState.update { state ->
                 if (state.archive?.archive != archive) return@update state
-                when (result) {
-                    is ApiResponse.Success -> state.copy(
-                        archive = ArchiveView(
-                            archive,
-                            inside,
-                            result.data.sortedWith(compareBy<StorageNode> { !it.isDirectory }.thenBy { it.name.lowercase() }),
-                            error = null
-                        )
-                    )
-                    is ApiResponse.Error -> state.copy(
-                        archive = ArchiveView(archive, inside, entries = null, error = result.error.message.ifBlank { application.getString(R.string.files_this_file_can_t_be) })
-                    )
-                }
+                state.copy(
+                    archive = when (result) {
+                        is ApiResponse.Success -> ArchiveSummary(archive, result.data.fileCount, result.data.unpackedBytes)
+                        is ApiResponse.Error -> ArchiveSummary(archive, error = result.error.message.ifBlank { application.getString(R.string.files_this_file_can_t_be) })
+                    }
+                )
             }
         }
     }
 
-    /** Saves one file of the archive shown in the details, as any other download. */
-    fun downloadArchiveEntry(entry: StorageNode) {
-        initiateDownloadFile(entry)
+    /** Looks through the archive in the details again, after it couldn't be. */
+    fun retryArchive() {
+        uiState.value.archive?.let { loadArchive(it.archive) }
     }
 
     /** Shows the details of a file node (from the filesystem or the file list). Folders have no details. */
@@ -639,19 +629,14 @@ class FileInfoViewModel(
         }
         node.ref.id?.let { appSettings.openedFile = SavedOpenedFile(configStore.activeProviderId.value, it, node.ref.path) }
         _uiState.update { it.copy(archive = null) }
-        // An archive shows what's inside it, in the details, where the host can look inside it
-        showPreview(node, withArchive = showsArchive(node))
+        showPreview(node)
     }
 
-    /** Whether the preview of the file shown now lists an archive's contents too, for [loadPreview]. */
-    private var previewWithArchive = false
-
     /**
-     * Loads what the details preview [node] with: its text, and with [withArchive] what's inside it. With the data saver
+     * Loads what the details preview [node] with: its text, and of an archive, what it has inside. With the data saver
      * holding previews back, nothing is loaded yet: the details offer to (see [loadPreview]).
      */
-    private fun showPreview(node: StorageNode, withArchive: Boolean) {
-        previewWithArchive = withArchive
+    private fun showPreview(node: StorageNode) {
         if (dataSaver.holdPreviews.value) {
             clearTextPreviewStates()
             _uiState.update { it.copy(previewHeld = true) }
@@ -660,7 +645,7 @@ class FileInfoViewModel(
         _uiState.update { it.copy(previewHeld = false) }
         fetchTextFilePreviewContent(node)
         fetchPdfPreview(node)
-        if (withArchive) loadArchive(node.ref, "")
+        archiveRefOf(node)?.let { loadArchive(it) }
     }
 
     /** Loads a text that's too big for the preview anyway, up to [MAX_TEXT_LOAD_ANYWAY_BYTES]: asked for in its details. */
@@ -675,7 +660,6 @@ class FileInfoViewModel(
         fetchTextFilePreviewContent(node)
         // The held preview said how big the PDF is, and was tapped anyway
         fetchPdfPreview(node, asked = true)
-        if (previewWithArchive) loadArchive(node.ref, "")
     }
 
     fun clearFileInfoDisplay() {
@@ -789,7 +773,7 @@ class FileInfoViewModel(
                 val store = current.fileStore ?: return ApiResponse.Error(ProviderError(ErrorCodes.NOT_SUPPORTED, application.getString(R.string.files_this_host_can_t_delete)))
                 store.delete(StorageRef(id = id))
             } else {
-                val browse = current.browse ?: return ApiResponse.Error(ProviderError(ErrorCodes.NOT_SUPPORTED, application.getString(R.string.files_this_host_can_t_delete_2)))
+                val browse = browseOf(current, application.resources) ?: return ApiResponse.Error(ProviderError(ErrorCodes.NOT_SUPPORTED, application.getString(R.string.files_this_host_can_t_delete_2)))
                 browse.delete(node.ref.path, recursive = node.isDirectory)
             }
         } catch (e: CancellationException) {

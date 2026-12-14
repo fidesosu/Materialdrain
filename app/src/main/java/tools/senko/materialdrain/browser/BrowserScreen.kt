@@ -1,5 +1,8 @@
 package tools.senko.materialdrain.browser
 
+import tools.senko.materialdrain.filesystem.PathSegment
+import tools.senko.materialdrain.filesystem.OpenArchive
+import tools.senko.materialdrain.files.ArchivePath
 import androidx.compose.ui.res.pluralStringResource
 import tools.senko.materialdrain.ui.LocalListLook
 import android.net.Uri
@@ -135,7 +138,14 @@ fun BrowserScreen(
      */
     onUploadFiles: ((List<Uri>) -> Unit)? = null,
     /** Told whether a bar is at the bottom of the screen (the selection's, or one waiting for a place), see App.kt */
-    onBottomBarChange: (Boolean) -> Unit = {}
+    onBottomBarChange: (Boolean) -> Unit = {},
+    /** Opens an archive as a folder: the ⋮ menu of one offers it (see FileInfoViewModel.archiveRefOf); null for no such */
+    onBrowseArchive: ((OpenArchive) -> Unit)? = null,
+    /**
+     * The archive this is the browser of, with [mode] the filesystem's, when it was opened from a tab without folders:
+     * null for a tab itself
+     */
+    archiveTab: ArchiveTab? = null
 ) {
     // The app's texts, for those its callbacks show
     val res = LocalResources.current
@@ -298,8 +308,11 @@ fun BrowserScreen(
     // Files and list actions (delete, add to filesystem or to a list, remove from a list)
     var actionRequest by remember { mutableStateOf<FileActionRequest?>(null) }
 
-    // The background player, for a song's "Add to queue" (only while songs play in the background)
-    val playback = if (LocalPlayerSettings.current.backgroundAudio && !LocalInspectionMode.current) rememberPlaybackController() else null
+    // The background player, for a song's "Add to queue" (only while songs play in the background). Not inside an archive,
+    // whose songs have no address to stream from
+    val inArchive = mode == BrowserMode.FILESYSTEM && ArchivePath.parse(fsState.currentPath) != null
+    val playback = (if (LocalPlayerSettings.current.backgroundAudio && !LocalInspectionMode.current) rememberPlaybackController() else null)
+        ?.takeIf { !inArchive }
     val placeholderArt = rememberPlaceholderArt()
     val messages = remember { AppContainer.get(context.applicationContext as Application).uiMessages }
 
@@ -324,6 +337,7 @@ fun BrowserScreen(
 
     // Back: leaves the selection first, then the open list, then goes up a folder (filesystem); at the top, it leaves
     // the entries being moved where they are. At the top, the activity takes the press (see MainActivity).
+    BackHandler(enabled = archiveTab != null) { archiveTab?.onClose() }
     BackHandler(enabled = moving && !filesystemViewModel.canNavigateToParent()) { filesystemViewModel.cancelMove() }
     BackHandler(enabled = mode == BrowserMode.FILESYSTEM && filesystemViewModel.canNavigateToParent()) {
         filesystemViewModel.navigateToParentPath()
@@ -759,9 +773,18 @@ fun BrowserScreen(
             downloading -> { { fileInfoViewModel.cancelAllDownloads() } }
             else -> null
         },
-        pathSegments = if (mode == BrowserMode.LISTS) listPath(stringResource(R.string.screen_lists), openedList) else fsState.pathSegments,
+        pathSegments = when {
+            mode == BrowserMode.LISTS -> listPath(stringResource(R.string.screen_lists), openedList)
+            // What the archive was opened from, over the archive itself
+            archiveTab != null -> archiveTab.parents.mapIndexed { index, parent -> PathSegment(parent.name, ArchiveTab.PARENT_PATH + index) } + fsState.pathSegments
+            else -> fsState.pathSegments
+        },
         onPathSegmentClick = { segment ->
             when {
+                archiveTab != null && segment.fullPath.startsWith(ArchiveTab.PARENT_PATH) -> {
+                    exitSelection()
+                    archiveTab.parents[segment.fullPath.removePrefix(ArchiveTab.PARENT_PATH).toInt()].onOpen()
+                }
                 mode != BrowserMode.LISTS -> filesystemViewModel.navigateToPathSegment(segment)
                 // Back to the lists; what was selected was the list's. The list's own crumb goes nowhere
                 openedList != null && segment.fullPath.isEmpty() -> {
@@ -808,6 +831,11 @@ fun BrowserScreen(
                 else node.isDirectory
             },
             shareFile = { node -> fileInfoViewModel.shareFile(node) },
+            browse = { node ->
+                onBrowseArchive?.let { open ->
+                    fileInfoViewModel.archiveRefOf(node)?.let { ref -> { open(OpenArchive(ref, node.name)) } }
+                }
+            },
             rename = { node -> entryToRename = node },
             move = { node -> filesystemViewModel.startMove(listOf(node)) },
             delete = { node -> if (mode == BrowserMode.FILESYSTEM) entryToDelete = node else actionRequest = FileActionRequest.Delete(listOf(node)) },
@@ -903,6 +931,16 @@ private fun rememberDestinationBar(
     )
 }
 
+/** Where an archive opened as a folder came from: the tab, or a list of it ([parents], in the path over the archive). */
+class ArchiveTab(val parents: List<Parent>, val onClose: () -> Unit) {
+    class Parent(val name: String, val onOpen: () -> Unit)
+
+    internal companion object {
+        /** What the crumbs of the [parents] have for a path, before their number: not one a host or an archive can have. */
+        const val PARENT_PATH = "//parent/"
+    }
+}
+
 /** What a row of the browser does, besides opening: BrowserScreen's dialogs and ViewModels; nothing in a preview. */
 class BrowserRowActions(
     val toggleSelection: (StorageNode) -> Unit = {},
@@ -913,6 +951,8 @@ class BrowserRowActions(
     val downloadHasChoices: (StorageNode) -> Boolean = { it.isDirectory },
     /** Shares a file itself, for a host whose files have no link. */
     val shareFile: (StorageNode) -> Unit = {},
+    /** What opens an archive as a folder; null for what isn't one, or can't be. */
+    val browse: (StorageNode) -> (() -> Unit)? = { null },
     val rename: (StorageNode) -> Unit = {},
     val move: (StorageNode) -> Unit = {},
     val delete: (StorageNode) -> Unit = {},

@@ -20,7 +20,7 @@ import tools.senko.materialdrain.provider.api.ProviderError
 import tools.senko.materialdrain.provider.api.ProviderKind
 import tools.senko.materialdrain.provider.api.ProviderValidationResult
 import tools.senko.materialdrain.provider.api.StorageListing
-import tools.senko.materialdrain.provider.api.ArchiveEntryDetails
+import tools.senko.materialdrain.provider.api.ArchiveEntry
 import tools.senko.materialdrain.provider.api.ArchiveOps
 import tools.senko.materialdrain.provider.api.ZipInfo
 import tools.senko.materialdrain.provider.api.StorageNode
@@ -239,26 +239,13 @@ class PixeldrainStorageProvider(
     override val archives: ArchiveOps = object : ArchiveOps {
         override fun canOpen(archive: StorageRef): Boolean = archive.path.isNotBlank()
 
-        override suspend fun list(archive: StorageRef, inside: String): ApiResponse<List<StorageNode>> {
+        override suspend fun entries(archive: StorageRef): ApiResponse<List<ArchiveEntry>> {
             if (!canOpen(archive)) return ApiResponse.Error(ProviderError(ErrorCodes.NOT_SUPPORTED, "Only archives in the filesystem can be looked inside."))
             val body = when (val raw = filesystemApi.getZipInfo(apiKeyProvider(), archive.path)) {
                 is PdResult.Success -> raw.data
                 else -> return ApiResponse.Error(ProviderError(ErrorCodes.NETWORK_ERROR, "The archive couldn't be read."))
             }
-            return when (val parsed = ZipInfo.entriesIn(body, inside)) {
-                is ApiResponse.Success -> ApiResponse.Success(
-                    parsed.data.map {
-                        StorageNode(
-                            ref = StorageRef(path = it.path),
-                            name = it.name,
-                            isDirectory = it.isDirectory,
-                            size = it.size,
-                            richDetails = if (it.isDirectory) null else ArchiveEntryDetails(archive, it.path),
-                        )
-                    }
-                )
-                is ApiResponse.Error -> ApiResponse.Error(parsed.error)
-            }
+            return ZipInfo.entries(body)
         }
 
         override suspend fun read(

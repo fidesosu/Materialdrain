@@ -15,7 +15,6 @@ import tools.senko.materialdrain.provider.api.ApiResponse
 import tools.senko.materialdrain.provider.api.AuthType
 import tools.senko.materialdrain.provider.api.ZipInfo
 import tools.senko.materialdrain.provider.api.ArchiveOps
-import tools.senko.materialdrain.provider.api.ArchiveEntryDetails
 import tools.senko.materialdrain.provider.api.ArchiveEntry
 import tools.senko.materialdrain.provider.api.BrowseOps
 import tools.senko.materialdrain.provider.api.Credentials
@@ -69,15 +68,6 @@ private const val ENDPOINT_LIST_INFO = "list_info"
 private const val ENDPOINT_LIST_CREATE = "list_create"
 private const val ENDPOINT_LIST_UPDATE = "list_update"
 private const val ENDPOINT_LIST_DELETE = "list_delete"
-
-/** An entry of an archive as a node; a file keeps where it is inside which archive, so it can be read later. */
-private fun ArchiveEntry.toStorageNode(archive: StorageRef) = StorageNode(
-    ref = StorageRef(path = path),
-    name = name,
-    isDirectory = isDirectory,
-    size = size,
-    richDetails = if (isDirectory) null else ArchiveEntryDetails(archive, path),
-)
 
 /** Whether [endpoint] asks for the {[placeholder]} anywhere: its path, query, form or JSON body. */
 internal fun usesPlaceholder(endpoint: EndpointConfig, placeholder: String): Boolean {
@@ -156,15 +146,12 @@ class GenericRestStorageProvider(
         object : ArchiveOps {
             override fun canOpen(archive: StorageRef): Boolean = reachesArchive(infoEndpoint, archive)
 
-            override suspend fun list(archive: StorageRef, inside: String): ApiResponse<List<StorageNode>> {
+            override suspend fun entries(archive: StorageRef): ApiResponse<List<ArchiveEntry>> {
                 if (!canOpen(archive)) return ApiResponse.Error(ProviderError(ErrorCodes.NOT_SUPPORTED, "This host can't look inside this archive."))
                 return reaching {
                     val result = buffered(infoEndpoint, archivePlaceholders(archive))
                         ?: return ApiResponse.Error(ProviderError("bad_endpoint", "archive_info endpoint could not be resolved."))
-                    return when (val parsed = ZipInfo.entriesIn(result.bodyText, inside)) {
-                        is ApiResponse.Success -> ApiResponse.Success(parsed.data.map { it.toStorageNode(archive) })
-                        is ApiResponse.Error -> ApiResponse.Error(parsed.error)
-                    }
+                    return ZipInfo.entries(result.bodyText)
                 }
             }
 

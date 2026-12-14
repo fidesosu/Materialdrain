@@ -148,6 +148,10 @@ class ScreenshotTest {
         openFile("Project backup.zip")
         Thread.sleep(800)
         shot("details-zip")
+        tap("Browse")
+        waitText("settings.gradle.kts")
+        Thread.sleep(500)
+        shot("archive")
     }
 
     // ---- Settings and the navigation ----

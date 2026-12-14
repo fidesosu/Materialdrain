@@ -1,5 +1,10 @@
 package tools.senko.materialdrain.filesystem
 
+import tools.senko.materialdrain.provider.api.StorageRef
+import tools.senko.materialdrain.files.isInArchive
+import tools.senko.materialdrain.files.browseOf
+import tools.senko.materialdrain.files.ArchivePath
+import tools.senko.materialdrain.files.ArchiveIndexes
 import tools.senko.materialdrain.provider.api.ErrorCodes
 import android.app.Application
 import android.content.Context
@@ -119,6 +124,12 @@ data class PathSegment(
 data class FilesystemUploadItem(val uri: Uri, val name: String, val sizeBytes: Long?, val lastModifiedMillis: Long? = null)
 
 /**
+ * An archive to open as a folder, by its [ref] on the host. Opened again later ([openedAt]) it's another one, so it starts
+ * at its top.
+ */
+data class OpenArchive(val ref: StorageRef, val name: String, val openedAt: Long = System.currentTimeMillis())
+
+/**
  * Files picked to go into the folder [dir], waiting for what to do with the ones whose name it already has
  * ([conflictingNames], of all its [existingNames]).
  */
@@ -207,6 +218,10 @@ class FilesystemViewModel(
     /** The tab's own root under the host's top, "" for the whole host (see ScreenConfig.root). */
     private var tabRoot: String = ""
     private var bound = false
+    /** The archive this is the browser of instead, opened from a file that's in no folder (see [bindArchive]); null for a tab. */
+    private var boundArchive: OpenArchive? = null
+    /** The folder to open once the host is loaded, instead of the one last open: an archive opened before the tab was. */
+    private var openFirst: String? = null
     /** Whether the tab is on screen: only then is anything loaded. */
     private var shown = false
     /** Something changed while the tab wasn't on screen; when it's shown again, the host is loaded again or the folder refreshed. */
@@ -223,6 +238,30 @@ class FilesystemViewModel(
         this.hostId = hostId
         this.tabId = tabId
         this.tabRoot = root.trim().trim('/')
+    }
+
+    /**
+     * Makes this the browser of one archive on the host [hostId], with the archive's top as its root: one opened from the
+     * Files or Lists tab, whose files are in no folder. Called again with another, it starts over with that one.
+     */
+    fun bindArchive(hostId: String, archive: OpenArchive) {
+        if (boundArchive == archive) return
+        bound = true
+        boundArchive = archive
+        this.hostId = hostId
+        listingJob?.cancel()
+        forgetFolders()
+        val root = ArchivePath(archive.ref, "").path
+        _uiState.value = FilesystemUiState(currentPath = root, pathSegments = generatePathSegments(root, provider()), isLoading = true, hideSearchIndex = _uiState.value.hideSearchIndex)
+        pendingReload = true
+        pendingRefresh = false
+        if (shown) show()
+    }
+
+    /** Opens [archive], which is in one of this tab's folders, as a folder: at once, or when the tab is next shown. */
+    fun openArchive(archive: StorageRef) {
+        val path = ArchivePath(archive, "").path
+        if (pendingReload) openFirst = path else fetchPathContent(path, byUser = true)
     }
 
     /** The tab is on screen: it loads what it hasn't yet, or what changed since it was last shown. */
@@ -252,12 +291,16 @@ class FilesystemViewModel(
         // being made the active one changes nothing for this tab's own host
         viewModelScope.launch {
             configStore.changes.drop(1).collect {
+                ArchiveIndexes.forget(hostId)
                 if (shown && configStore.activeProviderId.value == hostId) loadHost() else pendingReload = true
             }
         }
         // A login, a logout or a saved API key: the folders are listed again with it
         viewModelScope.launch {
-            sessionManager.apiKey.drop(1).collect { if (shown) loadHost() else pendingReload = true }
+            sessionManager.apiKey.drop(1).collect {
+                ArchiveIndexes.forget(hostId)
+                if (shown) loadHost() else pendingReload = true
+            }
         }
         // Back after a long time away: the tab's root again, as its saved folder is forgotten (see AwayReset)
         viewModelScope.launch {
@@ -293,11 +336,15 @@ class FilesystemViewModel(
     /** The host of this tab (see [bind]), which need not be the active one. */
     private fun provider(): StorageProvider = registry.resolve(hostId)
 
+    /** The host's folders, and those inside its archives (see ArchiveBrowse); null when it has neither. */
+    private fun browse(): BrowseOps? = browseOf(provider(), application.resources)
+
     /**
      * The top of this tab: the provider's own root (Pixeldrain's "me" bucket, a config's browse_root) and, under it, the
      * tab's root when it has one.
      */
     private fun rootPath(provider: StorageProvider): String {
+        boundArchive?.let { return ArchivePath(it.ref, "").path }
         if (tabRoot.isEmpty()) return provider.rootPath
         val base = provider.rootPath.trim('/')
         return if (base.isEmpty()) tabRoot else "$base/$tabRoot"
@@ -309,7 +356,7 @@ class FilesystemViewModel(
 
     /** Lists the host from scratch, at the folder last open in this tab: when it's first shown, or the host changed. */
     private fun loadHost() {
-        forgetFolderTree()
+        forgetFolders()
         val provider = provider()
         val apiKey = if (provider.kind == ProviderKind.PIXELDRAIN) sessionManager.currentApiKey() else ""
         _uiState.update {
@@ -323,12 +370,15 @@ class FilesystemViewModel(
                 canDelete = false
             )
         }
-        if (provider.browse == null) {
+        if (provider.browse == null && boundArchive == null) {
             _uiState.update { it.copy(isLoading = false, errorMessage = application.getString(R.string.filesystem_this_host_can_t_browse)) }
         } else if (provider.kind != ProviderKind.PIXELDRAIN || sessionManager.currentApiKey().isNotBlank()) {
             // The folder last open in this tab, or its root when there is none (or it can't be listed any more)
-            val saved = appSettings.filesystemPath(pathKey)
-            fetchPathContent(saved ?: rootPath(provider), fallbackToRoot = saved != null)
+            val saved = if (boundArchive == null) appSettings.filesystemPath(pathKey) else null
+            val asked = openFirst
+            openFirst = null
+            // An archive just asked for says why it can't be opened, instead of the top being there
+            fetchPathContent(asked ?: saved ?: rootPath(provider), fallbackToRoot = asked == null && saved != null)
         }
     }
 
@@ -347,6 +397,17 @@ class FilesystemViewModel(
 
     private fun generatePathSegments(fullPath: String, provider: StorageProvider): List<PathSegment> {
         val root = rootPath(provider)
+        // Inside an archive: the folders down to it, the archive as one of them (its crumb is its top), then its own
+        ArchivePath.parse(fullPath)?.let { inArchive ->
+            val top = ArchivePath(inArchive.archive, "").path
+            val before = boundArchive?.let { listOf(PathSegment(it.name, top)) }
+                ?: generatePathSegments(inArchive.archivePath, provider).let { it.dropLast(1) + PathSegment(it.last().name, top) }
+            var inside = top
+            return before + inArchive.inside.split('/').filter { it.isNotEmpty() }.map { name ->
+                inside = "$inside/$name"
+                PathSegment(name, inside)
+            }
+        }
         var built = ""
         val segments = fullPath.split('/').filter { it.isNotEmpty() }.map { name ->
             built = if (built.isEmpty()) name else "$built/$name"
@@ -360,7 +421,7 @@ class FilesystemViewModel(
 
     fun fetchPathContent(path: String, fallbackToRoot: Boolean = false, byUser: Boolean = false) {
         val provider = provider()
-        val browse = provider.browse ?: run {
+        val browse = browse() ?: run {
             _uiState.update { it.copy(isLoading = false, errorMessage = application.getString(R.string.filesystem_this_host_can_t_browse)) }
             return
         }
@@ -372,6 +433,7 @@ class FilesystemViewModel(
         // its listing comes, instead of the folder left staying on screen until then
         val opening = normalized != normalizePath(_uiState.value.currentPath, root)
         val known = if (opening) listedFolders[normalized] else null
+        val inArchive = ArchivePath.parse(normalized) != null
         _uiState.update {
             if (!opening) it.copy(isLoading = true, errorMessage = null, apiKeyMissingError = false)
             else it.copy(
@@ -382,8 +444,9 @@ class FilesystemViewModel(
                 openedByUser = byUser,
                 pathSegments = generatePathSegments(normalized, provider),
                 children = known?.children.orEmpty(),
-                canWrite = known?.canWrite ?: it.canWrite,
-                canDelete = known?.canDelete ?: it.canDelete,
+                // As the folder left until it's listed, but for an archive, where nothing can be changed
+                canWrite = known?.canWrite ?: (it.canWrite && !inArchive),
+                canDelete = known?.canDelete ?: (it.canDelete && !inArchive),
                 // A filter from the folder just left doesn't carry over into this one
                 filterQuery = ""
             )
@@ -399,7 +462,7 @@ class FilesystemViewModel(
                     )
                     folderCache[normalized] = response.data.children
                     listedFolders[normalized] = ListedFolder(sortedChildren, response.data.canWrite, response.data.canDelete)
-                    appSettings.setFilesystemPath(pathKey, normalized)
+                    if (boundArchive == null) appSettings.setFilesystemPath(pathKey, normalized)
                     _uiState.update {
                         it.copy(
                             isLoading = false,
@@ -428,7 +491,7 @@ class FilesystemViewModel(
     }
 
     /** The preview image of a node, from this tab's host; null when it has none. */
-    fun thumbnailFor(node: StorageNode): String? = provider().thumbnailUrl(node)
+    fun thumbnailFor(node: StorageNode): String? = if (node.isInArchive) null else provider().thumbnailUrl(node)
 
     fun navigateToChild(node: StorageNode) {
         if (node.isDirectory) fetchPathContent(node.ref.path, byUser = true)
@@ -443,6 +506,8 @@ class FilesystemViewModel(
         val root = rootPath(provider())
         val current = normalizePath(uiState.value.currentPath, root)
         if (current == root) return null
+        // Out of the top of an archive: to the folder the archive is in
+        ArchivePath.parse(current)?.takeIf { it.inside.isEmpty() }?.let { return it.archivePath.substringBeforeLast('/', "").ifEmpty { root } }
         // A folder right under a "" root has "" as its parent: that's the root, not "no parent"
         return current.substringBeforeLast('/', "").ifEmpty { root }.takeIf { it != current }
     }
@@ -466,7 +531,7 @@ class FilesystemViewModel(
      * another folder, or after a change, it starts over; for the same folder it carries on from what's known.
      */
     fun indexFolderTree() {
-        val browse = provider().browse ?: return
+        val browse = browse() ?: return
         val root = currentDir()
         val known = _treeIndex.value
         if (known != null && known.root == root && (known.done || treeIndexJob?.isActive == true)) return
@@ -524,8 +589,14 @@ class FilesystemViewModel(
         }
     }
 
-    /** Stops indexing the folder tree and forgets what was found, for after something may have changed on the host. */
+    /** Forgets every folder listed and what's inside the archives, for after something may have changed on the host. */
     private fun forgetFolderTree() {
+        forgetFolders()
+        ArchiveIndexes.forget(hostId)
+    }
+
+    /** Stops indexing the folder tree and forgets what was found. */
+    private fun forgetFolders() {
         treeIndexJob?.cancel()
         treeIndexJob = null
         _treeIndex.value = null

@@ -188,6 +188,12 @@ internal suspend fun downloadNode(
     }
     // A file inside an archive is read from the archive
     (node.richDetails as? ArchiveEntryDetails)?.let { entry ->
+        // There's nothing to read of an empty one, which may be an empty folder the host only lists like a file (see
+        // looksLikeFolder): asking for that would fail
+        if (node.size == 0L) {
+            onProgress(0L, 0L)
+            return ApiResponse.Success(0L)
+        }
         val archives = archivesOf(provider, resources)
             ?: return ApiResponse.Error(ProviderError(ErrorCodes.NOT_SUPPORTED, resources.getString(R.string.files_this_host_can_t_look)))
         return archives.read(entry.archive, entry.entryPath, outputStream, onProgress)
@@ -832,12 +838,15 @@ class DownloadManager(
             return
         }
         val provider = provider()
-        val browse = provider.browse
+        // Also the folders inside an archive, which only the app takes for folders: the host can't zip one
+        val browse = browseOf(provider, application.resources)
         if (browse == null) {
             messages.show(application.getString(R.string.files_this_host_can_t_download))
             return
         }
-        if (style == DownloadStyle.ZIP && items.size == 1 && ProviderCapability.FOLDER_ARCHIVE_DOWNLOAD in provider.capabilities) {
+        if (style == DownloadStyle.ZIP && items.size == 1 && ProviderCapability.FOLDER_ARCHIVE_DOWNLOAD in provider.capabilities &&
+            ArchivePath.parse(items.single().ref.path) == null
+        ) {
             // Its size isn't known before the host has made it, so there's nothing to look through or ask about
             val folder = items.single()
             download(

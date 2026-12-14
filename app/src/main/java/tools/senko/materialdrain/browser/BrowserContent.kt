@@ -296,6 +296,7 @@ fun BrowserContent(
                                 onDownload = { style -> rowActions.download(node, style) },
                                 downloadHasChoices = rowActions.downloadHasChoices(node),
                                 onShareFile = if (node.isDirectory) null else { { rowActions.shareFile(node) } },
+                                onBrowse = rowActions.browse(node),
                                 onRename = { rowActions.rename(node) },
                                 onMove = { rowActions.move(node) },
                                 onDelete = { rowActions.delete(node) },

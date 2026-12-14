@@ -4,7 +4,7 @@ import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import tools.senko.materialdrain.provider.api.ApiResponse
-import tools.senko.materialdrain.provider.api.ArchiveEntryDetails
+import tools.senko.materialdrain.provider.api.ArchiveEntry
 import tools.senko.materialdrain.provider.api.ArchiveOps
 import tools.senko.materialdrain.provider.api.ErrorCodes
 import tools.senko.materialdrain.provider.api.ProviderCapability
@@ -39,6 +39,8 @@ fun archivesOf(provider: StorageProvider, resources: Resources): ArchiveOps? =
 
 /** The extensions of the archives [DeviceZipArchives] reads: zips, under whatever name they go by. */
 private val ZIP_EXTENSIONS = setOf("zip", "cbz", "jar", "apk")
+
+internal fun isZipName(name: String): Boolean = name.substringAfterLast('.', "").lowercase() in ZIP_EXTENSIONS
 
 /** How much of the end of a zip is read to find its directory: the end record (22 bytes) and the longest comment. */
 private const val END_READ_BYTES = 22 + 0xFFFF
@@ -78,32 +80,11 @@ internal class ZipItem(
 class DeviceZipArchives(private val provider: StorageProvider, private val resources: Resources) : ArchiveOps {
 
     override fun canOpen(archive: StorageRef): Boolean =
-        archive.path.substringAfterLast('.', "").lowercase() in ZIP_EXTENSIONS && urlOf(archive) != null
+        isZipName(archive.path) && urlOf(archive) != null
 
-    override suspend fun list(archive: StorageRef, inside: String): ApiResponse<List<StorageNode>> = reading {
-        val items = directoryOf(archive)
-        val prefix = inside.trim('/').let { if (it.isEmpty()) "" else "$it/" }
-        // The direct entries of [inside]: its files, and its folders, whether the zip lists them or only their files
-        val folders = LinkedHashSet<String>()
-        val files = ArrayList<ZipItem>()
-        for (item in items) {
-            if (!item.path.startsWith(prefix) || item.path.length == prefix.length) continue
-            val rest = item.path.substring(prefix.length)
-            val slash = rest.indexOf('/')
-            if (slash >= 0) folders += rest.substring(0, slash) else files += item
-        }
-        val nodes = folders.map { name ->
-            StorageNode(ref = StorageRef(path = prefix + name), name = name, isDirectory = true)
-        } + files.filter { it.path.substringAfterLast('/') !in folders }.map { item ->
-            StorageNode(
-                ref = StorageRef(path = item.path),
-                name = item.path.substringAfterLast('/'),
-                isDirectory = false,
-                size = item.size,
-                richDetails = ArchiveEntryDetails(archive, item.path)
-            )
-        }
-        ApiResponse.Success(nodes)
+    override suspend fun entries(archive: StorageRef): ApiResponse<List<ArchiveEntry>> = reading {
+        // Read anew: asked for only when it isn't known, or may have changed (see ArchiveIndexes)
+        ApiResponse.Success(directoryOf(archive, again = true).map { ArchiveEntry(it.path.trimEnd('/'), isDirectory = it.path.endsWith('/'), size = it.size) })
     }
 
     override suspend fun read(
@@ -151,11 +132,11 @@ class DeviceZipArchives(private val provider: StorageProvider, private val resou
     private fun urlOf(archive: StorageRef): String? =
         provider.rawContentUrl(StorageNode(ref = archive, name = archive.path.substringAfterLast('/'), isDirectory = false))
 
-    /** The directory of the zip at [archive], read once and kept for the folders opened after (see zipDirectories). */
-    private fun directoryOf(archive: StorageRef): List<ZipItem> {
+    /** The directory of the zip at [archive], read once and kept for the files read after (see zipDirectories), unless it's to be read [again]. */
+    private fun directoryOf(archive: StorageRef, again: Boolean = false): List<ZipItem> {
         val url = urlOf(archive) ?: throw ArchiveFailure(noAddress().error)
         val key = "${provider.id}\n${archive.path}"
-        zipDirectories.get(key)?.let { return it }
+        if (!again) zipDirectories.get(key)?.let { return it }
         return readDirectory(url).also { zipDirectories.put(key, it) }
     }
 
@@ -293,7 +274,7 @@ class DeviceZipArchives(private val provider: StorageProvider, private val resou
     private fun u32(buffer: ByteBuffer, at: Int): Long = buffer.getInt(at).toLong() and 0xFFFFFFFFL
 }
 
-/** The directories of zips read lately, by host and path: opening another folder of an archive doesn't read it again. */
+/** The directories of zips read lately, by host and path: reading another file of an archive doesn't read it again. */
 private val zipDirectories = LruCache<String, List<ZipItem>>(8)
 
 /** The old DOS code page, which the names in zips made on Windows are in unless they say they're UTF-8. */

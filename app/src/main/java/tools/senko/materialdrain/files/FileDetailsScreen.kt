@@ -1,5 +1,12 @@
 package tools.senko.materialdrain.files
 
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Refresh
+import tools.senko.materialdrain.ui.icons.filled.FolderZip
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.animation.Crossfade
+import tools.senko.materialdrain.filesystem.OpenArchive
 import tools.senko.materialdrain.ui.media.MediaScrim
 import tools.senko.materialdrain.ui.theme.AppShapes
 import android.content.ClipData
@@ -121,8 +128,10 @@ class FileDetailsActions(
     val loadPdfPreview: () -> Unit = {},
     /** Loads a text that's too big for the preview anyway (see FileInfoViewModel.loadWholeText) */
     val loadWholeText: () -> Unit = {},
-    val openArchiveFolder: (inside: String) -> Unit = {},
-    val downloadArchiveEntry: (StorageNode) -> Unit = {},
+    /** Opens the archive as a folder; null for a file that isn't one, or can't be looked inside */
+    val browseArchive: (() -> Unit)? = null,
+    /** Looks inside the archive again, after it couldn't be */
+    val retryArchive: () -> Unit = {},
     val download: () -> Unit = {},
     val cancelDownload: () -> Unit = {},
     val delete: () -> Unit = {},
@@ -143,28 +152,32 @@ fun FileInfoDetailsCard(
     context: Context,
     snackbarHostState: SnackbarHostState,
     /** Look and feel, Swipe between files: also in the fullscreen preview */
-    swipeBetweenFiles: Boolean = false
+    swipeBetweenFiles: Boolean = false,
+    /** Opens an archive as a folder, in the tab the details were opened from; null where there's no such tab */
+    onBrowseArchive: ((OpenArchive) -> Unit)? = null
 ) {
     val uiState by fileInfoViewModel.uiState.collectAsState()
     val confirmDownload by fileInfoViewModel.confirmDownloadTap.collectAsState()
+    val openArchive by rememberUpdatedState(onBrowseArchive)
     FileInfoDetailsCard(
         fileInfo = fileInfo,
         uiState = uiState,
         thumbnailUrl = fileInfoViewModel.thumbnailFor(fileInfo),
         rawFileUrl = fileInfoViewModel.rawUrlFor(fileInfo).orEmpty(),
         shareUrl = fileInfoViewModel.shareUrlFor(fileInfo),
-        showsArchive = fileInfoViewModel.showsArchive(fileInfo),
-        canDelete = fileInfoViewModel.canDeleteFiles(),
+        canDelete = fileInfoViewModel.canDelete(fileInfo),
         downloads = fileInfoViewModel.downloads,
         confirmDownload = confirmDownload,
         songQueue = remember(fileInfoViewModel, fileInfo) { fileInfoViewModel.songQueueFor(fileInfo) },
-        actions = remember(fileInfoViewModel, fileInfo, swipeBetweenFiles) {
+        actions = remember(fileInfoViewModel, fileInfo, swipeBetweenFiles, onBrowseArchive != null) {
             FileDetailsActions(
                 loadPreview = fileInfoViewModel::loadPreview,
                 loadPdfPreview = fileInfoViewModel::loadPdfPreview,
                 loadWholeText = fileInfoViewModel::loadWholeText,
-                openArchiveFolder = fileInfoViewModel::openArchiveFolder,
-                downloadArchiveEntry = fileInfoViewModel::downloadArchiveEntry,
+                browseArchive = if (onBrowseArchive == null) null else {
+                    fileInfoViewModel.archiveRefOf(fileInfo)?.let { ref -> { openArchive?.invoke(OpenArchive(ref, fileInfo.name)) } }
+                },
+                retryArchive = fileInfoViewModel::retryArchive,
                 download = { fileInfoViewModel.initiateDownloadFile(fileInfo) },
                 cancelDownload = { fileInfoViewModel.cancelDownload(fileInfo) },
                 delete = { fileInfoViewModel.initiateDeleteFile(fileInfo) },
@@ -189,7 +202,6 @@ fun FileInfoDetailsCard(
     thumbnailUrl: String?,
     rawFileUrl: String,
     shareUrl: String?,
-    showsArchive: Boolean,
     canDelete: Boolean,
     downloads: StateFlow<DownloadsState>,
     confirmDownload: Boolean,
@@ -276,7 +288,7 @@ fun FileInfoDetailsCard(
             val previewApiKey = uiState.apiKey.takeIf { isFilesystemFile && it.isNotBlank() }
             // A picture, video, song, PDF or text preview starts just under the top bar, with a little room; anything else
             // keeps more. Held back by the data saver, a preview keeps its frame in the same place (see HeldPreview)
-            val mediaPreviewFirst = showPreviews && uiState.archive == null &&
+            val mediaPreviewFirst = showPreviews &&
                 (previewType?.startsWith("image/") == true || previewType?.startsWith("video/") == true || previewType?.startsWith("audio/") == true ||
                     isPdf(fileInfo.name, previewType) || isTextFile(fileInfo.name, previewType))
             if (!mediaPreviewFirst) Spacer(Modifier.height(16.dp))
@@ -301,26 +313,15 @@ fun FileInfoDetailsCard(
                         queue = songQueue
                     )
                 } else {
-                    // Only an archive the host can look inside has its contents to load
-                    val withArchive = showsArchive
-                    val canPreview = withArchive || isTextFile(fileInfo.name, previewType) || isPdf(fileInfo.name, previewType) ||
+                    val canPreview = isTextFile(fileInfo.name, previewType) || isPdf(fileInfo.name, previewType) ||
                         actualThumbnailUrl != null || listOf("image/", "video/").any { previewType?.startsWith(it) == true }
                     if (canPreview) {
-                        HeldPreview(fileInfo, previewType, withArchive, actualThumbnailUrl, previewApiKey, mediaPadding, onLoad = actions.loadPreview)
+                        HeldPreview(fileInfo, previewType, actualThumbnailUrl, previewApiKey, mediaPadding, onLoad = actions.loadPreview)
                     }
                 }
             } else if (showPreviews) {
                 val pdfPreview = uiState.pdfPreview
-                // An archive shows its contents where a preview would be
-                if (uiState.archive != null) {
-                    uiState.archive?.let { archive ->
-                        ArchiveContents(
-                            archive = archive,
-                            onOpenFolder = actions.openArchiveFolder,
-                            onDownload = actions.downloadArchiveEntry
-                        )
-                    }
-                } else if (previewType?.startsWith("image/") == true) {
+                if (previewType?.startsWith("image/") == true) {
                     InlineImagePreview(
                         imageSource = rawFileApiUrl,
                         thumbnailSource = actualThumbnailUrl,
@@ -435,7 +436,12 @@ fun FileInfoDetailsCard(
                 AvailabilityBanner(message)
             }
 
-            Spacer(Modifier.height(12.dp))
+            actions.browseArchive?.let { browse ->
+                Spacer(Modifier.height(12.dp))
+                BrowseButton(uiState.archive, onBrowse = browse, onRetry = actions.retryArchive)
+            }
+
+            Spacer(Modifier.height(if (actions.browseArchive != null) 8.dp else 12.dp))
             WithDownload(downloads, fileInfo.key) { download ->
             ActionRow(
                 download = download,
@@ -572,9 +578,6 @@ private fun FileHeader(file: StorageNode) {
     }
 }
 
-/** How tall a held archive preview is: as tall as the archive's contents start out. */
-private val HeldPreviewHeight = 200.dp
-
 /**
  * A preview the data saver holds back (see DataSaver): the frame the preview would have, the same size and shape, saying
  * what it would show and (where it's known) about how much that loads. A tap anywhere on it loads it.
@@ -586,7 +589,6 @@ private val HeldPreviewHeight = 200.dp
 private fun HeldPreview(
     file: StorageNode,
     previewType: String?,
-    withArchive: Boolean,
     thumbnailUrl: String?,
     apiKey: String?,
     mediaPadding: PaddingValues,
@@ -600,7 +602,6 @@ private fun HeldPreview(
     // What it would show, what that loads, and the preview's own frame: its size, shape and colour
     class Held(val what: String, val cost: String?, val frame: Modifier, val shape: Shape, val color: Color)
     val held = when {
-        withArchive -> Held(stringResource(R.string.files_held_contents), null, Modifier.height(HeldPreviewHeight), AppShapes.Medium, scheme.surfaceContainerHighest)
         isPdf(file.name, previewType) -> Held(
             stringResource(R.string.files_held_pdf),
             size?.let { if (it > MAX_PDF_PREVIEW_BYTES) stringResource(R.string.files_held_too_big) else stringResource(R.string.files_held_about, formatSize(it)) },
@@ -685,6 +686,62 @@ private val ActionShape = AppShapes.Large
 private fun WithDownload(downloads: StateFlow<DownloadsState>, key: String, content: @Composable (FileDownloadState?) -> Unit) {
     val state by downloads.collectAsState()
     content(state.active[key])
+}
+
+/**
+ * Opens an archive as a folder, over [ActionRow] and as wide: under its name, what's inside once that's known
+ * ([archive]; null while the data saver keeps the app from looking). When it couldn't be looked inside, it says why, and
+ * tries again when it's tapped.
+ */
+@Composable
+private fun BrowseButton(archive: ArchiveSummary?, onBrowse: () -> Unit, onRetry: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    val error = archive?.error
+    val files = archive?.fileCount
+    val inside = when {
+        archive == null -> null
+        error != null -> error
+        files == null -> stringResource(R.string.files_looking_inside)
+        else -> stringResource(R.string.files_unpacked, pluralStringResource(R.plurals.common_files, files, files), formatSize(archive.unpackedBytes))
+    }
+    Surface(
+        onClick = if (error != null) onRetry else onBrowse,
+        shape = ActionShape,
+        color = if (error != null) colors.surfaceContainerHigh else colors.secondaryContainer,
+        contentColor = if (error != null) colors.onSurface else colors.onSecondaryContainer,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.heightIn(min = ActionHeight).padding(horizontal = 16.dp, vertical = 6.dp)
+        ) {
+            Icon(Icons.Filled.FolderZip, contentDescription = null, modifier = Modifier.size(20.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    if (error != null) stringResource(R.string.files_can_t_browse_this_archive) else stringResource(R.string.browser_browse),
+                    style = MaterialTheme.typography.labelLarge
+                )
+                if (inside != null) {
+                    // Fades from what it's doing to what it found, in the same line
+                    Crossfade(inside, animationSpec = tween(if (LocalReduceMotion.current) 0 else 200), label = "insideTheArchive") {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = LocalContentColor.current.copy(alpha = 0.8f),
+                            maxLines = if (error != null) 3 else 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+            Icon(
+                if (error != null) Icons.Filled.Refresh else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = if (error != null) stringResource(R.string.browser_retry) else null,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
 }
 
 /**
@@ -1005,9 +1062,10 @@ private fun relativeTime(date: String): String? = parseDateTime(date)?.let {
 /** The folder a path-based file is in, e.g. "/Photos/2024"; null for files with an id, or at the top. */
 private fun folderOf(file: StorageNode): String? {
     if (file.ref.id != null && file.ref.path.isBlank()) return null
-    val path = file.ref.path.trim('/')
+    // Inside an archive, the archive is one of the folders
+    val path = ArchivePath.parse(file.ref.path)?.let { "${it.archive.path.trim('/')}/${it.inside}" } ?: file.ref.path.trim('/')
     if (!path.contains('/')) return null
-    return "/" + path.substringBeforeLast('/')
+    return "/" + path.trim('/').substringBeforeLast('/')
 }
 
 /** When Pixeldrain deletes the file by itself, e.g. "after 10 downloads"; null when it doesn't. */
@@ -1031,9 +1089,9 @@ private fun FileDetailsPreview(
     file: StorageNode,
     uiState: FileInfoUiState = FileInfoUiState(),
     downloads: DownloadsState = DownloadsState(),
-    showsArchive: Boolean = false
+    browsable: Boolean = false
 ) {
-    PreviewTheme { SampleFileDetails(file, uiState, downloads, showsArchive) }
+    PreviewTheme { SampleFileDetails(file, uiState, downloads, browsable) }
 }
 
 /**
@@ -1046,7 +1104,7 @@ internal fun SampleFileDetails(
     file: StorageNode,
     uiState: FileInfoUiState = FileInfoUiState(),
     downloads: DownloadsState = DownloadsState(),
-    showsArchive: Boolean = false
+    browsable: Boolean = false
 ) {
     FileInfoDetailsCard(
         fileInfo = file,
@@ -1054,11 +1112,10 @@ internal fun SampleFileDetails(
         thumbnailUrl = null,
         rawFileUrl = "https://example.com/${file.name}",
         shareUrl = "https://pixeldrain.com/u/${file.ref.id}",
-        showsArchive = showsArchive,
         canDelete = true,
         downloads = remember(downloads) { MutableStateFlow(downloads) },
         confirmDownload = true,
-        actions = FileDetailsActions(),
+        actions = FileDetailsActions(browseArchive = if (browsable) ({}) else null),
         context = LocalContext.current,
         snackbarHostState = remember { SnackbarHostState() }
     )
@@ -1094,22 +1151,32 @@ private fun FileDetailsPdfPreview() = FileDetailsPreview(
 @Composable
 private fun FileDetailsSongPreview() = FileDetailsPreview(PreviewSamples.song)
 
-/** An archive, what's inside it listed where a preview would be. */
+/** An archive: its Browse button, with what's inside. */
 @androidx.media3.common.util.UnstableApi
 @ScreenPreviews
 @Composable
 private fun FileDetailsArchivePreview() = FileDetailsPreview(
     PreviewSamples.archive,
-    FileInfoUiState(
-        archive = ArchiveView(
-            archive = PreviewSamples.archive.ref,
-            inside = "",
-            entries = PreviewSamples.files.take(6).map { it.copy(ref = StorageRef(path = it.name)) },
-            error = null
-        )
-    ),
-    showsArchive = true
+    FileInfoUiState(archive = ArchiveSummary(PreviewSamples.archive.ref, fileCount = 214, unpackedBytes = 1_288_490_188)),
+    browsable = true
 )
+
+/** The Browse button in each of its looks: not looked inside, looking, known, failed. */
+@ThemePreviews
+@Composable
+private fun BrowseButtonPreview() {
+    val ref = PreviewSamples.archive.ref
+    PreviewTheme(padding = 16.dp) {
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            listOf(
+                null,
+                ArchiveSummary(ref),
+                ArchiveSummary(ref, fileCount = 214, unpackedBytes = 1_288_490_188),
+                ArchiveSummary(ref, error = "This archive is protected with a password.")
+            ).forEach { BrowseButton(it, onBrowse = {}, onRetry = {}) }
+        }
+    }
+}
 
 /** The data saver holds the preview back: its frame, to tap. */
 @androidx.media3.common.util.UnstableApi

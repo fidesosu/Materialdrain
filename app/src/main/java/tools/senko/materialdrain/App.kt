@@ -1,5 +1,7 @@
 package tools.senko.materialdrain
 
+import tools.senko.materialdrain.browser.ArchiveTab
+import tools.senko.materialdrain.filesystem.OpenArchive
 import tools.senko.materialdrain.provider.api.FileList
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.runtime.mutableFloatStateOf
@@ -268,7 +270,12 @@ fun MaterialdrainScreen() {
     // The scroll position of each Filesystem tab, kept across visits to other screens
     val filesystemListStates = rememberSaveable(saver = TabScrollStates.Saver) { TabScrollStates() }
     // The page the main content shows now (see Shown)
-    val shownNow = Shown(currentScreen, currentTab, activeHostId)
+    // An archive opened as a folder from a Files or Lists tab, in place of its files until it's closed
+    val openArchives = rememberSaveable(saver = OpenArchivesSaver) { mutableStateMapOf() }
+    val shownNow = Shown(
+        currentScreen, currentTab, activeHostId,
+        archive = if (currentScreen == Screen.Files || currentScreen == Screen.Lists) openArchives["$activeHostId:${currentTab?.id}"] else null
+    )
     // The actions of each page shown (see BrowserScreen), by Shown.key, for the ⋮ menu in the top bar; and the look of
     // its list, for the menu's View page
     val screenActions = remember { mutableStateMapOf<String, List<ScreenAction>>() }
@@ -296,8 +303,11 @@ fun MaterialdrainScreen() {
     val listsListState = rememberLazyListState()
     val listContentsListState = rememberLazyListState()
 
+    // Set when a file's details lead on to what's inside the file (see browseArchive), which is deeper, not back
+    var goingDeeper by remember { mutableStateOf(false) }
     val navigateTo = { screen: Screen ->
         if (currentScreen != screen) {
+            goingDeeper = false
             previousScreen = currentScreen
             currentScreen = screen
         }
@@ -306,6 +316,20 @@ fun MaterialdrainScreen() {
     val selectTab = { tab: Tab ->
         currentTabId = tab.id
         navigateTo(tab.screen)
+    }
+    // Where an archive in the details opens as a folder: the tab the details were opened from, or else the first which
+    // can show one. A Filesystem tab goes to it as to any folder; over the others it's a page of its own
+    val archiveScreens = setOf(Screen.Files, Screen.Lists, Screen.Filesystem)
+    val archiveTab = openingTab?.takeIf { it.screen in archiveScreens } ?: navBarOrder.firstOrNull { it.screen in archiveScreens }
+    val archiveFilesystem = archiveTab?.takeIf { it.screen == Screen.Filesystem }
+        ?.let { filesystemViewModelFor(activeHostId, it, transferOwner, viewModelFactory) }
+    val browseArchive: ((OpenArchive) -> Unit)? = archiveTab?.let { tab ->
+        { archive ->
+            if (archiveFilesystem != null) archiveFilesystem.openArchive(archive.ref)
+            else openArchives["$activeHostId:${tab.id}"] = archive
+            selectTab(tab)
+            goingDeeper = true
+        }
     }
     // Remembered so the app opens where it was closed
     LaunchedEffect(currentScreen) { appContainer.appSettings.lastScreen = currentScreen }
@@ -355,6 +379,7 @@ fun MaterialdrainScreen() {
         currentScreen = target
         settingsCategoryId = null
         showSearchModal = false
+        openArchives.clear()
         filesListState.scrollToItem(0)
         listsListState.scrollToItem(0)
         listContentsListState.scrollToItem(0)
@@ -774,11 +799,14 @@ fun MaterialdrainScreen() {
                 },
                 // The tab too: two tabs of one kind (two Filesystem tabs) are two pages, moved between like any tabs. Not
                 // the host: switching hosts on the same tab changes the page in place instead of sliding
-                contentKey = { it.screen to it.tab?.id },
+                contentKey = { Triple(it.screen, it.tab?.id, it.archive?.openedAt) },
                 transitionSpec = {
                     val initialIndex = navBarOrder.indexOf(initialState.tab)
                     val targetIndex = navBarOrder.indexOf(targetState.tab)
                     val forward = when {
+                        // Into an archive: from its details, or over the tab it's in
+                        initialState.screen == Screen.FileDetail && goingDeeper -> true
+                        initialIndex == targetIndex && initialState.screen == targetState.screen -> targetState.archive != null
                         // Between two tabs: the way they lie in the navigation bar
                         initialIndex != -1 && targetIndex != -1 -> targetIndex > initialIndex
                         // Into a screen that isn't a tab (a file's details, the settings) is deeper, out of one back
@@ -831,8 +859,11 @@ fun MaterialdrainScreen() {
                         Screen.Files, Screen.Lists, Screen.Filesystem -> {
                             // A Filesystem tab has its own browser, loading only while it's on screen; the other tabs use
                             // the host's first one, for picking a folder in it
-                            val tabFilesystem = if (targetScreen == Screen.Filesystem) {
-                                filesystemViewModelFor(shown.hostId, targetTab, transferOwner, viewModelFactory).also { browser ->
+                            // ...and an archive opened as a folder from one of them has a browser of its own
+                            val openArchive = shown.archive
+                            val tabFilesystem = if (targetScreen == Screen.Filesystem || openArchive != null) {
+                                (if (openArchive != null) archiveViewModelFor(shown.hostId, targetTab, openArchive, transferOwner, viewModelFactory)
+                                else filesystemViewModelFor(shown.hostId, targetTab, transferOwner, viewModelFactory)).also { browser ->
                                     DisposableEffect(browser) {
                                         browser.show()
                                         onDispose { browser.hide() }
@@ -842,9 +873,10 @@ fun MaterialdrainScreen() {
                                 filesystemViewModel
                             }
                             BrowserScreen(
-                                mode = when (targetScreen) {
-                                    Screen.Files -> BrowserMode.FILES
-                                    Screen.Lists -> BrowserMode.LISTS
+                                mode = when {
+                                    openArchive != null -> BrowserMode.FILESYSTEM
+                                    targetScreen == Screen.Files -> BrowserMode.FILES
+                                    targetScreen == Screen.Lists -> BrowserMode.LISTS
                                     else -> BrowserMode.FILESYSTEM
                                 },
                                 filesystemViewModel = tabFilesystem,
@@ -866,13 +898,32 @@ fun MaterialdrainScreen() {
                                 fabHeight = fabHeightDp,
                                 isFabVisible = isFabVisible,
                                 onActionsChange = { screenActions[shown.key] = it },
-                                viewKey = shown.key,
+                                viewKey = shown.tabKey,
                                 onViewChange = { screenViews[shown.key] = it },
                                 sharedUpload = sharedUpload,
                                 onUploadFiles = if (targetScreen == Screen.Files && filesCanUpload &&
                                     ProviderCapability.UPLOAD !in targetTab?.config?.disabledCapabilities.orEmpty()
                                 ) { uris -> uploadViewModel.uploadNow(uris, context) } else null,
-                                onBottomBarChange = { pageBottomBars[shown.key] = it }
+                                onBottomBarChange = { pageBottomBars[shown.key] = it },
+                                onBrowseArchive = { archive ->
+                                    if (targetScreen == Screen.Filesystem) tabFilesystem.openArchive(archive.ref)
+                                    else openArchives["${shown.hostId}:${targetTab?.id}"] = archive
+                                },
+                                archiveTab = openArchive?.let {
+                                    val close: () -> Unit = { openArchives.remove("${shown.hostId}:${targetTab?.id}") }
+                                    ArchiveTab(
+                                        parents = buildList {
+                                            add(ArchiveTab.Parent(screenTitle(targetScreen)) {
+                                                if (targetScreen == Screen.Lists) listViewModel.closeList()
+                                                close()
+                                            })
+                                            if (targetScreen == Screen.Lists) {
+                                                listsUiState.openedList?.let { list -> add(ArchiveTab.Parent(list.title, close)) }
+                                            }
+                                        },
+                                        onClose = close
+                                    )
+                                }
                             )
                             DisposableEffect(shown.key) {
                                 onDispose {
@@ -915,7 +966,8 @@ fun MaterialdrainScreen() {
                                         fileInfoViewModel = fileInfoViewModel,
                                         context = LocalContext.current,
                                         snackbarHostState = snackbarHostState,
-                                        swipeBetweenFiles = swipeFiles
+                                        swipeBetweenFiles = swipeFiles,
+                                        onBrowseArchive = browseArchive
                                     )
                                 } ?: run {
                                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

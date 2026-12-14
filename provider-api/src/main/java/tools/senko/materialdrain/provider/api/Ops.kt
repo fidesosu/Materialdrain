@@ -40,8 +40,8 @@ interface FileStoreOps {
 }
 
 /**
- * Looking inside archives (zip, 7z, rar, tar...) that are on the host. [archive] is the archive itself; [inside] is a
- * folder within it, "" for its top. Only present with [ProviderCapability.ARCHIVE_BROWSE].
+ * Looking inside archives (zip, 7z, rar, tar...) that are on the host. Only present with
+ * [ProviderCapability.ARCHIVE_BROWSE].
  *
  * A host can often only reach an archive one way: Pixeldrain's ?zip_info is on its filesystem (by path), and there is
  * none for the files of the account (by id). [canOpen] says whether this archive can be reached, so an archive the
@@ -50,7 +50,8 @@ interface FileStoreOps {
 interface ArchiveOps {
     fun canOpen(archive: StorageRef): Boolean
 
-    suspend fun list(archive: StorageRef, inside: String): ApiResponse<List<StorageNode>>
+    /** Everything in the archive, in all of its folders. */
+    suspend fun entries(archive: StorageRef): ApiResponse<List<ArchiveEntry>>
 
     /** Writes one file of the archive, [entryPath] is its path within the archive (no leading slash). */
     suspend fun read(
