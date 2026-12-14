@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class SourceHighlightingTest {
+class SyntaxScannerTest {
 
     private fun kindsOf(code: String, language: SourceLanguage?) =
         tokenize(code, language).map { code.substring(it.start, it.end) to it.kind }
