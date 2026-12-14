@@ -1,5 +1,6 @@
 package tools.senko.materialdrain.files
 
+import tools.senko.materialdrain.ui.media.InlineFileCopy
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Refresh
@@ -125,7 +126,8 @@ private val DetailCardShape = AppShapes.Card
 /** What a file's details do, handed to [FileInfoDetailsCard]: FileInfoViewModel's in the app, nothing in a preview. */
 class FileDetailsActions(
     val loadPreview: () -> Unit = {},
-    val loadPdfPreview: () -> Unit = {},
+    /** Copies the file into the app for its preview (a PDF, a file inside an archive), see FileInfoViewModel.loadCopy */
+    val loadCopy: () -> Unit = {},
     /** Loads a text that's too big for the preview anyway (see FileInfoViewModel.loadWholeText) */
     val loadWholeText: () -> Unit = {},
     /** Opens the archive as a folder; null for a file that isn't one, or can't be looked inside */
@@ -162,17 +164,17 @@ fun FileInfoDetailsCard(
     FileInfoDetailsCard(
         fileInfo = fileInfo,
         uiState = uiState,
-        thumbnailUrl = fileInfoViewModel.thumbnailFor(fileInfo),
+        thumbnailUrl = fileInfoViewModel.previewThumbnailFor(fileInfo),
         rawFileUrl = fileInfoViewModel.rawUrlFor(fileInfo).orEmpty(),
         shareUrl = fileInfoViewModel.shareUrlFor(fileInfo),
         canDelete = fileInfoViewModel.canDelete(fileInfo),
         downloads = fileInfoViewModel.downloads,
         confirmDownload = confirmDownload,
-        songQueue = remember(fileInfoViewModel, fileInfo) { fileInfoViewModel.songQueueFor(fileInfo) },
+        songQueue = remember(fileInfoViewModel, fileInfo, uiState.archiveMedia) { fileInfoViewModel.songQueueFor(fileInfo) },
         actions = remember(fileInfoViewModel, fileInfo, swipeBetweenFiles, onBrowseArchive != null) {
             FileDetailsActions(
                 loadPreview = fileInfoViewModel::loadPreview,
-                loadPdfPreview = fileInfoViewModel::loadPdfPreview,
+                loadCopy = fileInfoViewModel::loadCopy,
                 loadWholeText = fileInfoViewModel::loadWholeText,
                 browseArchive = if (onBrowseArchive == null) null else {
                     fileInfoViewModel.archiveRefOf(fileInfo)?.let { ref -> { openArchive?.invoke(OpenArchive(ref, fileInfo.name)) } }
@@ -236,6 +238,15 @@ fun FileInfoDetailsCard(
 
     val previewType = fileInfo.previewMimeType()
 
+    // A picture, song or video inside an archive, until it's read out of it: there's nothing to show it from before
+    val archiveMedia = uiState.archiveMedia?.takeIf { it !is FileCopyState.Ready }
+    val mediaName = when {
+        previewType?.startsWith("audio/") == true -> stringResource(R.string.files_held_song)
+        previewType?.startsWith("video/") == true -> stringResource(R.string.files_held_video)
+        else -> stringResource(R.string.files_held_picture)
+    }
+    val isMedia = listOf("image/", "audio/", "video/").any { previewType?.startsWith(it) == true }
+
     /** Copies [text] and says so, naming [what] was copied. */
     fun copy(what: String, text: String) {
         clipboardManager.setPrimaryClip(ClipData.newPlainText(what, text))
@@ -251,6 +262,8 @@ fun FileInfoDetailsCard(
             languageFor(fileInfo.name, wholeText?.lineSequence()?.firstOrNull())
         }
         val content = when {
+            archiveMedia != null -> FullScreenContent.Copying(mediaName, archiveMedia)
+            uiState.previewHeld && isMedia && fileInfo.isInArchive -> FullScreenContent.Held(mediaName)
             previewType?.startsWith("image/") == true || previewType?.startsWith("video/") == true -> FullScreenContent.Media
             previewType?.startsWith("audio/") == true -> FullScreenContent.Song(songQueue, songApiKey)
             uiState.previewHeld && (textFile || isPdf(fileInfo.name, previewType)) ->
@@ -270,7 +283,7 @@ fun FileInfoDetailsCard(
             onDismissRequest = { fullScreenOpen = false },
             onSwipe = actions.openNeighbour,
             onLoad = {
-                if (uiState.previewHeld) actions.loadPreview() else actions.loadPdfPreview()
+                if (uiState.previewHeld) actions.loadPreview() else actions.loadCopy()
             },
             onLoadAnyway = actions.loadWholeText
         )
@@ -295,7 +308,7 @@ fun FileInfoDetailsCard(
             val mediaPadding = PaddingValues(top = 8.dp, bottom = 8.dp)
             if (showPreviews && uiState.previewHeld) {
                 // The data saver holds it back: its frame, to load it, for a file that has something to preview
-                if (previewType?.startsWith("audio/") == true) {
+                if (previewType?.startsWith("audio/") == true && !fileInfo.isInArchive) {
                     // A song only streams once it's played anyway: the player as always. Its cover is its thumbnail (read
                     // out of the song, see MediaCovers), which the file list has loaded already when the data saver lets
                     // thumbnails show, so it costs nothing; otherwise it waits to be tapped
@@ -313,7 +326,7 @@ fun FileInfoDetailsCard(
                         queue = songQueue
                     )
                 } else {
-                    val canPreview = isTextFile(fileInfo.name, previewType) || isPdf(fileInfo.name, previewType) ||
+                    val canPreview = (isMedia && fileInfo.isInArchive) || isTextFile(fileInfo.name, previewType) || isPdf(fileInfo.name, previewType) ||
                         actualThumbnailUrl != null || listOf("image/", "video/").any { previewType?.startsWith(it) == true }
                     if (canPreview) {
                         HeldPreview(fileInfo, previewType, actualThumbnailUrl, previewApiKey, mediaPadding, onLoad = actions.loadPreview)
@@ -321,7 +334,9 @@ fun FileInfoDetailsCard(
                 }
             } else if (showPreviews) {
                 val pdfPreview = uiState.pdfPreview
-                if (previewType?.startsWith("image/") == true) {
+                if (archiveMedia != null) {
+                    InlineFileCopy(archiveMedia, mediaName, previewType, outerPadding = mediaPadding, onLoad = actions.loadCopy)
+                } else if (previewType?.startsWith("image/") == true) {
                     InlineImagePreview(
                         imageSource = rawFileApiUrl,
                         thumbnailSource = actualThumbnailUrl,
@@ -356,7 +371,7 @@ fun FileInfoDetailsCard(
                     InlinePdfPreview(
                         pdfPreview,
                         outerPadding = mediaPadding,
-                        onLoad = actions.loadPdfPreview,
+                        onLoad = actions.loadCopy,
                         onFullScreen = { fullScreenOpen = true }
                     )
                 } else if (uiState.isLoadingTextPreview) {
@@ -620,7 +635,10 @@ private fun HeldPreview(
         previewType?.startsWith("image/") == true ->
             Held(stringResource(R.string.files_held_picture), size?.let { stringResource(R.string.files_held_about, formatSize(it)) }, Modifier.aspectRatio(16f / 9f).padding(mediaPadding), media, scheme.surfaceContainerHigh)
         previewType?.startsWith("video/") == true ->
-            Held(stringResource(R.string.files_held_video), stringResource(R.string.files_held_streams), Modifier.aspectRatio(16f / 9f).padding(mediaPadding), media, scheme.surfaceContainerHigh)
+            // Inside an archive it's read out of it first, all of it
+            Held(stringResource(R.string.files_held_video), if (file.isInArchive) size?.let { stringResource(R.string.files_held_about, formatSize(it)) } else stringResource(R.string.files_held_streams), Modifier.aspectRatio(16f / 9f).padding(mediaPadding), media, scheme.surfaceContainerHigh)
+        previewType?.startsWith("audio/") == true ->
+            Held(stringResource(R.string.files_held_song), size?.let { stringResource(R.string.files_held_about, formatSize(it)) }, Modifier.aspectRatio(16f / 9f).padding(mediaPadding), media, scheme.surfaceContainerHigh)
         else -> Held(stringResource(R.string.files_held_thumbnail), null, Modifier.aspectRatio(16f / 9f).padding(vertical = 8.dp), AppShapes.Medium, scheme.surfaceContainerHigh)
     }
     Box(
@@ -1142,7 +1160,7 @@ private fun FileDetailsTextPreview() = FileDetailsPreview(
 @Composable
 private fun FileDetailsPdfPreview() = FileDetailsPreview(
     PreviewSamples.pdf,
-    FileInfoUiState(pdfPreview = PdfPreviewState.Ready(java.io.File("sample.pdf")))
+    FileInfoUiState(pdfPreview = FileCopyState.Ready(java.io.File("sample.pdf")))
 )
 
 /** A song: its player, which streams only once it's played. */

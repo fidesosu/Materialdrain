@@ -29,6 +29,7 @@ class ArchiveBrowseTest {
     fun tearDown() {
         changedHost?.let { (id, source) -> app.container.providerConfigStore.saveEdit(id, source) }
         savedZips().forEach { context.contentResolver.delete(it, null, null) }
+        app.settings.setDataSaver(false)
         app.reset()
     }
 
@@ -114,6 +115,85 @@ class ArchiveBrowseTest {
             generateSequence { zip.nextEntry }.map { it.name }.toList()
         }
         assertEquals(listOf("LICENSE", "docs/guide.md", "docs/screenshot.png", "logs/"), names.sorted())
+    }
+
+    @Test
+    fun picturesSongsAndVideosInAnArchiveShowInTheirDetails(): Unit = with(app) {
+        start()
+        openFolder("Projects")
+        waitText("Locked.zip")
+        tapDesc("More options for Project backup.zip")
+        tap("Browse")
+        tap("media")
+        // Read out of the archive by itself, and fullscreen
+        openFile("Beach.png", By.desc("View fullscreen"))
+        settle()
+        Screenshots.capture("archive-picture")
+        openFullscreenPicture("Beach.png")
+        settle()
+        Screenshots.capture("archive-picture-fullscreen")
+        device.pressBack()
+        find(By.text("Details"), "the details")
+        back("Pier.png")
+
+        openFile("Night drive.mp3", By.desc("Play"))
+        settle()
+        Screenshots.capture("archive-song")
+        tap(By.desc("Play"), "Play")
+        find(By.desc("Pause"), "playing")
+        tap(By.desc("Pause"), "Pause")
+        back("Pier.png")
+
+        // A big one waits to be asked for
+        openFile("Weekend vlog.mp4", By.textContains("Tap to load"))
+        settle()
+        Screenshots.capture("archive-video-waiting")
+        tap(By.textContains("Tap to load"), "Tap to load")
+        find(By.desc("Play video"), "the video")
+        settle()
+        Screenshots.capture("archive-video")
+    }
+
+    @Test
+    fun anArchiveIsSearchedLikeAFolderAndStaysOpen(): Unit = with(app) {
+        start { setGridView(true) }
+        openFolder("Projects")
+        waitText("Locked.zip")
+        tapDesc("More options for Project backup.zip")
+        tap("Browse")
+        waitText("settings.gradle.kts")
+        settle()
+        Screenshots.capture("archive-grid")
+        // The same folder after the screen is made again (a rotation)
+        tap("app")
+        waitText("build.gradle.kts")
+        scenario!!.recreate()
+        waitText("build.gradle.kts")
+        back("settings.gradle.kts")
+        // What's deep inside is found
+        tapDesc("Search")
+        find(By.clazz("android.widget.EditText"), "the search").text = "Player"
+        waitText("Player.kt")
+        settle()
+        Screenshots.capture("archive-search")
+    }
+
+    @Test
+    fun theDataSaverLoadsNothingOfAnArchiveByItself(): Unit = with(app) {
+        start { setDataSaver(true) }
+        openFolder("Projects")
+        fake.requests.clear()
+        openFile("Project backup.zip", By.text("Browse"))
+        settle()
+        assertFalse("looked inside by itself", device.hasObject(By.textContains("unpacked")))
+        Screenshots.capture("archive-held")
+        tap("Browse")
+        tap("media")
+        openFile("Beach.png", By.textContains("Tap to load"))
+        settle()
+        Screenshots.capture("archive-picture-held")
+        tap(By.textContains("Tap to load"), "Tap to load")
+        find(By.desc("View fullscreen"), "the picture")
     }
 
     @Test

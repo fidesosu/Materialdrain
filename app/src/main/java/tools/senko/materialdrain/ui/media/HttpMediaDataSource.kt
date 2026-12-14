@@ -1,5 +1,6 @@
 package tools.senko.materialdrain.ui.media
 
+import android.net.Uri
 import android.media.MediaDataSource
 import android.media.MediaMetadataRetriever
 import android.util.Log
@@ -48,6 +49,8 @@ fun MediaMetadataRetriever.setHostDataSource(src: String, maxBytes: Long = Long.
             Log.w(TAG, "read by the media framework instead: ${e.message}")
         }
     }
-    setDataSource(src, headers)
+    // A copy in the app itself (a song or video out of an archive) has no host
+    val local = Uri.parse(src).takeIf { it.scheme == "file" }?.path
+    if (local != null) setDataSource(local) else setDataSource(src, headers)
     return null
 }

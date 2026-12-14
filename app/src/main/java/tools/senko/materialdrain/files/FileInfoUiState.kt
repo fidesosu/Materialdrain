@@ -10,14 +10,14 @@ import tools.senko.materialdrain.provider.api.StorageRef
 data class ArchiveSummary(val archive: StorageRef, val fileCount: Int? = null, val unpackedBytes: Long = 0L, val error: String? = null)
 
 /**
- * A PDF's preview: too big to load without being asked for, loading into the app's cache, ready to be drawn from [file],
- * or why it can't be shown.
+ * A file that's copied into the app's cache for its preview (a PDF, or a picture, song or video inside an archive): too big
+ * to load without being asked for, loading, ready to be shown from [Ready.file], or why it can't be.
  */
-sealed interface PdfPreviewState {
-    data class Large(val totalBytes: Long) : PdfPreviewState
-    data class Loading(val loadedBytes: Long, val totalBytes: Long?) : PdfPreviewState
-    data class Ready(val file: File) : PdfPreviewState
-    data class Failed(val message: String) : PdfPreviewState
+sealed interface FileCopyState {
+    data class Large(val totalBytes: Long) : FileCopyState
+    data class Loading(val loadedBytes: Long, val totalBytes: Long?) : FileCopyState
+    data class Ready(val file: File) : FileCopyState
+    data class Failed(val message: String) : FileCopyState
 }
 
 data class FileInfoUiState(
@@ -63,7 +63,10 @@ data class FileInfoUiState(
     val previewHeld: Boolean = false,
 
     // A PDF's preview, see fetchPdfPreview
-    val pdfPreview: PdfPreviewState? = null,
+    val pdfPreview: FileCopyState? = null,
+
+    // The copy of a picture, song or video inside an archive, which its preview shows, see fetchArchiveMedia
+    val archiveMedia: FileCopyState? = null,
 
     // Scroll state preservation
     val shouldPreserveScrollPosition: Boolean = false,

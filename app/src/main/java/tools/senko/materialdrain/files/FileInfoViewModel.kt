@@ -1,5 +1,7 @@
 package tools.senko.materialdrain.files
 
+import kotlinx.coroutines.isActive
+import androidx.annotation.StringRes
 import tools.senko.materialdrain.provider.api.ErrorCodes
 import android.app.Application
 import androidx.lifecycle.ViewModel
@@ -91,8 +93,8 @@ private const val PDF_CACHE_KEPT = 5
 /** The most of a PDF that's loaded for its preview: Android draws the pages from a whole file on the device. */
 internal const val MAX_PDF_PREVIEW_BYTES = 64L * 1024 * 1024
 
-/** The most of a PDF that's loaded without being asked for: a bigger one waits for a tap (see PdfPreviewState.Large). */
-private const val MAX_PDF_AUTO_LOAD_BYTES = 16L * 1024 * 1024
+/** The most that's copied into the app for a preview without being asked for: a bigger file waits for a tap (see FileCopyState.Large). */
+private const val MAX_AUTO_LOAD_BYTES = 16L * 1024 * 1024
 
 /**
  * The file details, the files of the account and the actions on them (download, delete, filesystem, lists),
@@ -203,8 +205,11 @@ class FileInfoViewModel(
         return thumbnail.takeIf { mime.startsWith("image/") || mime.startsWith("video/") }
     }
 
-    /** The content of a node itself (for previews and the full screen view), from the active host. */
-    fun rawUrlFor(node: StorageNode): String? = if (node.isInArchive) null else provider().rawContentUrl(node, attachment = false)
+    /**
+     * The content of a node itself (for previews and the full screen view), from the active host; of a file inside an
+     * archive, its copy in the app once its details have read that.
+     */
+    fun rawUrlFor(node: StorageNode): String? = if (node.isInArchive) archiveCopyOf(node) else provider().rawContentUrl(node, attachment = false)
 
     /** Whether the active host lets [node] be deleted: not a file inside an archive, which is only read. */
     fun canDelete(node: StorageNode): Boolean = !node.isInArchive && canDeleteFiles()
@@ -248,12 +253,14 @@ class FileInfoViewModel(
     private fun clearTextPreviewStates() {
         previewJob?.cancel()
         pdfJob?.cancel()
+        archiveMediaJob?.cancel()
         _uiState.update {
             it.copy(
                 isLoadingTextPreview = false,
                 textPreviewContent = null, textPreviewFullContent = null,
                 textPreviewErrorMessage = null, textPreviewCanLoadAnyway = false,
-                pdfPreview = null
+                pdfPreview = null,
+                archiveMedia = null
             )
         }
     }
@@ -263,7 +270,7 @@ class FileInfoViewModel(
     /**
      * Loads a PDF into the app's cache for its preview: Android draws a PDF's pages from a file on the device (see
      * PdfPreview). One already there from before is used again; the cache holds only the last few, see [trimPdfCache].
-     * A big one waits to be [asked] for, see [loadPdfPreview].
+     * A big one waits to be [asked] for, see [loadCopy].
      */
     private fun fetchPdfPreview(node: StorageNode, asked: Boolean = false) {
         pdfJob?.cancel()
@@ -272,7 +279,7 @@ class FileInfoViewModel(
             return
         }
         val size = node.size
-        val tooBig = PdfPreviewState.Failed(
+        val tooBig = FileCopyState.Failed(
             application.getString(R.string.files_pdf_too_big, formatSize(MAX_PDF_PREVIEW_BYTES))
         )
         if (size != null && size > MAX_PDF_PREVIEW_BYTES) {
@@ -285,62 +292,133 @@ class FileInfoViewModel(
         val file = File(folder, "$name.pdf")
         if (file.isFile && file.length() > 0) {
             file.setLastModified(System.currentTimeMillis())
-            _uiState.update { it.copy(pdfPreview = PdfPreviewState.Ready(file)) }
+            _uiState.update { it.copy(pdfPreview = FileCopyState.Ready(file)) }
             return
         }
-        if (!asked && size != null && size > MAX_PDF_AUTO_LOAD_BYTES) {
-            _uiState.update { it.copy(pdfPreview = PdfPreviewState.Large(size)) }
+        if (!asked && size != null && size > MAX_AUTO_LOAD_BYTES) {
+            _uiState.update { it.copy(pdfPreview = FileCopyState.Large(size)) }
             return
         }
-        _uiState.update { it.copy(pdfPreview = PdfPreviewState.Loading(0L, size)) }
+        _uiState.update { it.copy(pdfPreview = FileCopyState.Loading(0L, size)) }
         pdfJob = viewModelScope.launch {
-            val outcome = withContext(Dispatchers.IO) {
-                val partial = File(folder, "$name.part")
-                var lastShown = 0L
-                try {
-                    folder.mkdirs()
-                    // Capped as well: a host which doesn't tell the size mustn't fill the device with a huge file
-                    val out = LimitedOutputStream(FileOutputStream(partial), MAX_PDF_PREVIEW_BYTES)
-                    val response = try {
-                        out.use {
-                            downloadNodeTo(node, it) { read, total ->
-                                // Often enough to move the bar, not on every buffer
-                                if (read - lastShown >= 256 * 1024 || read == total) {
-                                    lastShown = read
-                                    _uiState.update { state -> state.copy(pdfPreview = PdfPreviewState.Loading(read, total ?: size)) }
-                                }
-                            }
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        // The cap stops the copy by throwing, whichever way the host passes that on
-                        ApiResponse.Error(ProviderError("preview_failed", e.message.orEmpty()))
-                    }
-                    when {
-                        out.overflowed -> tooBig
-                        response is ApiResponse.Error -> PdfPreviewState.Failed(response.error.message.ifBlank { application.getString(R.string.files_pdf_not_loaded) })
-                        partial.renameTo(file) -> {
-                            trimPdfCache(folder, keep = file)
-                            PdfPreviewState.Ready(file)
-                        }
-                        else -> PdfPreviewState.Failed(application.getString(R.string.files_pdf_not_saved))
-                    }
-                } catch (e: IOException) {
-                    // The cache can't be written to, e.g. the device is full
-                    PdfPreviewState.Failed(application.getString(R.string.files_pdf_not_saved))
-                } finally {
-                    // Gone already once it's renamed; otherwise what was loaded is of no use, cancelled or not
-                    partial.delete()
-                }
-            }
+            val outcome = copyIntoCache(
+                node, file, File(folder, "$name.part"), MAX_PDF_PREVIEW_BYTES, tooBig,
+                notLoaded = R.string.files_pdf_not_loaded, notSaved = R.string.files_pdf_not_saved
+            ) { read, total -> _uiState.update { it.copy(pdfPreview = FileCopyState.Loading(read, total ?: size)) } }
+            if (outcome is FileCopyState.Ready) trimPdfCache(folder, keep = file)
             _uiState.update { it.copy(pdfPreview = outcome) }
         }
     }
 
-    /** Loads the PDF's preview whatever its size (up to the most): tapped while it waited, or its copy left the cache. */
-    fun loadPdfPreview() {
-        uiState.value.fileInfo?.let { fetchPdfPreview(it, asked = true) }
+    /**
+     * Copies [node] to [file] in the app's cache, over [partial] until all of it is there. Never more than [limit], which
+     * ends in [tooBig]: a host which doesn't tell the size mustn't fill the device with a huge file.
+     */
+    private suspend fun copyIntoCache(
+        node: StorageNode,
+        file: File,
+        partial: File,
+        limit: Long,
+        tooBig: FileCopyState.Failed,
+        @StringRes notLoaded: Int,
+        @StringRes notSaved: Int,
+        onProgress: (read: Long, total: Long?) -> Unit
+    ): FileCopyState = withContext(Dispatchers.IO) {
+        var lastShown = 0L
+        try {
+            partial.parentFile?.mkdirs()
+            val out = LimitedOutputStream(FileOutputStream(partial), limit)
+            val response = try {
+                out.use {
+                    downloadNodeTo(node, it) { read, total ->
+                        // Often enough to move the bar, not on every buffer
+                        if (read - lastShown >= 256 * 1024 || read == total) {
+                            lastShown = read
+                            if (isActive) onProgress(read, total)
+                        }
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The cap stops the copy by throwing, whichever way the host passes that on
+                ApiResponse.Error(ProviderError("preview_failed", e.message.orEmpty()))
+            }
+            when {
+                out.overflowed -> tooBig
+                response is ApiResponse.Error -> FileCopyState.Failed(response.error.message.ifBlank { application.getString(notLoaded) })
+                partial.renameTo(file) -> FileCopyState.Ready(file)
+                else -> FileCopyState.Failed(application.getString(notSaved))
+            }
+        } catch (e: IOException) {
+            // The cache can't be written to, e.g. the device is full
+            FileCopyState.Failed(application.getString(notSaved))
+        } finally {
+            // Gone already once it's renamed; otherwise what was loaded is of no use, cancelled or not
+            partial.delete()
+        }
+    }
+
+    /** Loads the copy the preview is shown from whatever its size (up to the most): tapped while it waited, or it left the cache. */
+    fun loadCopy() {
+        val node = uiState.value.fileInfo ?: return
+        if (node.isInArchive && isMedia(node)) fetchArchiveMedia(node, asked = true) else fetchPdfPreview(node, asked = true)
+    }
+
+    private var archiveMediaJob: Job? = null
+    private val archiveFiles = ArchiveFileCache(File(application.cacheDir, "archive-files"))
+
+    /** Whether the preview of [node] plays or draws the file itself: a picture, a song or a video. */
+    private fun isMedia(node: StorageNode): Boolean =
+        node.previewMimeType()?.let { type -> listOf("image/", "audio/", "video/").any { type.startsWith(it) } } == true
+
+    /**
+     * Reads a picture, song or video out of its archive for its preview, which has no other address to show it from. A big
+     * one waits to be [asked] for, see [loadCopy].
+     */
+    private fun fetchArchiveMedia(node: StorageNode, asked: Boolean = false) {
+        archiveMediaJob?.cancel()
+        fun show(state: FileCopyState?) = _uiState.update { it.copy(archiveMedia = state) }
+        if (!node.isInArchive || !isMedia(node)) return show(null)
+        val size = node.size
+        val tooBig = FileCopyState.Failed(application.getString(R.string.files_pdf_too_big, formatSize(MAX_ARCHIVE_PREVIEW_BYTES)))
+        val file = archiveFiles.fileFor(configStore.activeProviderId.value, node)
+        when {
+            size == 0L -> return show(FileCopyState.Failed(application.getString(R.string.files_file_is_empty)))
+            size != null && size > MAX_ARCHIVE_PREVIEW_BYTES -> return show(tooBig)
+            archiveFiles.opened(file) -> return show(FileCopyState.Ready(file))
+            !asked && size != null && size > MAX_AUTO_LOAD_BYTES -> return show(FileCopyState.Large(size))
+        }
+        show(FileCopyState.Loading(0L, size))
+        archiveMediaJob = viewModelScope.launch {
+            withContext(Dispatchers.IO) { archiveFiles.makeRoom(size ?: 0L) }
+            // Its own name each time: one given up on may still be on its way out, and would delete the next one's
+            val partial = File(file.parentFile, "${file.name}.${System.nanoTime()}.part")
+            val outcome = copyIntoCache(
+                node, file, partial, MAX_ARCHIVE_PREVIEW_BYTES, tooBig,
+                notLoaded = R.string.files_file_not_loaded, notSaved = R.string.files_file_not_saved
+            ) { read, total -> show(FileCopyState.Loading(read, total ?: size)) }
+            if (outcome is FileCopyState.Ready) withContext(Dispatchers.IO) { archiveFiles.makeRoom(0L, keep = file) }
+            show(outcome)
+        }
+    }
+
+    /** The copy of [node], when it's the file inside an archive whose details are shown and it has been read out of it. */
+    private fun archiveCopyOf(node: StorageNode): String? {
+        val state = uiState.value
+        return (state.archiveMedia as? FileCopyState.Ready)?.takeIf { state.fileInfo?.key == node.key }?.let { Uri.fromFile(it.file).toString() }
+    }
+
+    /** The picture the details of [node] show with its player, as [thumbnailFor]; of a file in an archive, out of its copy. */
+    fun previewThumbnailFor(node: StorageNode): String? {
+        if (!node.isInArchive) return thumbnailFor(node)
+        val copy = archiveCopyOf(node) ?: return null
+        val type = node.previewMimeType().orEmpty()
+        return when {
+            type.startsWith("audio/") -> MediaCovers.audioCoverUrl(copy, fallback = null, version = null)
+            type.startsWith("video/") -> MediaCovers.videoFrameUrl(copy, fallback = null, version = null)
+            else -> null
+        }
     }
 
     /** Keeps the cache of PDFs to the last few opened, [keep] (the one just loaded) among them. */
@@ -645,6 +723,7 @@ class FileInfoViewModel(
         _uiState.update { it.copy(previewHeld = false) }
         fetchTextFilePreviewContent(node)
         fetchPdfPreview(node)
+        fetchArchiveMedia(node)
         archiveRefOf(node)?.let { loadArchive(it) }
     }
 
@@ -658,8 +737,9 @@ class FileInfoViewModel(
         val node = uiState.value.fileInfo ?: return
         _uiState.update { it.copy(previewHeld = false) }
         fetchTextFilePreviewContent(node)
-        // The held preview said how big the PDF is, and was tapped anyway
+        // The held preview said how big the file is, and was tapped anyway
         fetchPdfPreview(node, asked = true)
+        fetchArchiveMedia(node, asked = true)
     }
 
     fun clearFileInfoDisplay() {

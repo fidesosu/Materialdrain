@@ -366,6 +366,10 @@ class FakePixeldrain : Interceptor {
               }},
               "docs": {"children": {"guide.md": {"size": 8410}, "screenshot.png": {"size": 245000}}},
               "assets": {"children": {"icon.svg": {"size": 2310}, "theme.json": {"size": 980}}},
+              "media": {"children": {
+                "Beach.png": {"size": 245000}, "Pier.png": {"size": 251000},
+                "Night drive.mp3": {"size": 8400000}, "Weekend vlog.mp4": {"size": 24800000}
+              }},
               "logs": {"size": 0},
               ".gitkeep": {"size": 0},
               "README.md": {"size": 2400},
