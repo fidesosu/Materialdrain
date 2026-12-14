@@ -518,6 +518,9 @@ class FilesystemViewModel(
         return current.substringBeforeLast('/', "").ifEmpty { root }.takeIf { it != current }
     }
 
+    /** The archive the current folder is the top of, where going up leaves it; null anywhere else. */
+    internal fun archiveAtTop(): StorageRef? = ArchivePath.parse(uiState.value.currentPath)?.takeIf { it.inside.isEmpty() }?.archive
+
     /** Whether there is a folder above the current one (false at the top of the host). */
     fun canNavigateToParent(): Boolean = parentPath() != null
 

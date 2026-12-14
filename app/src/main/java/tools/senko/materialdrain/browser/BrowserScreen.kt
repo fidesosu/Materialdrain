@@ -143,6 +143,8 @@ fun BrowserScreen(
     onBottomBarChange: (Boolean) -> Unit = {},
     /** Opens an archive as a folder: the ⋮ menu of one offers it (see FileInfoViewModel.archiveRefOf); null for no such */
     onBrowseArchive: ((OpenArchive) -> Unit)? = null,
+    /** What going back from the top of an archive opened in this Filesystem tab does, when it's not going up a folder. */
+    onLeaveArchive: (StorageRef) -> (() -> Unit)? = { null },
     /** The search everywhere, offered when it's on in the settings, and what opens a match of it (see App.kt). */
     globalSearch: GlobalSearch? = null,
     onOpenHit: (SearchHit) -> Unit = {},
@@ -348,11 +350,15 @@ fun BrowserScreen(
 
     // Back: leaves the selection first, then the open list, then goes up a folder (filesystem); at the top, it leaves
     // the entries being moved where they are. At the top, the activity takes the press (see MainActivity).
-    BackHandler(enabled = archiveTab != null) { archiveTab?.onClose() }
+    BackHandler(enabled = archiveTab != null) { archiveTab?.onBack?.invoke() }
     BackHandler(enabled = moving && !filesystemViewModel.canNavigateToParent()) { filesystemViewModel.cancelMove() }
     BackHandler(enabled = mode == BrowserMode.FILESYSTEM && filesystemViewModel.canNavigateToParent()) {
         filesystemViewModel.navigateToParentPath()
     }
+    // Out of an archive opened from its details: back to those, not up to the folder it's in
+    val leaveArchive = if (mode != BrowserMode.FILESYSTEM || archiveTab != null) null
+        else remember(fsState.currentPath) { filesystemViewModel.archiveAtTop() }?.let(onLeaveArchive)
+    BackHandler(enabled = leaveArchive != null) { leaveArchive?.invoke() }
     BackHandler(enabled = openedList != null) { listViewModel.closeList() }
     BackHandler(enabled = selectionMode) { exitSelection() }
 
@@ -930,8 +936,11 @@ private fun rememberDestinationBar(
     )
 }
 
-/** Where an archive opened as a folder came from: the tab, or a list of it ([parents], in the path over the archive). */
-class ArchiveTab(val parents: List<Parent>, val onClose: () -> Unit) {
+/**
+ * Where an archive opened as a folder came from: the tab, or a list of it ([parents], in the path over the archive), and
+ * what going back from its top does ([onBack]).
+ */
+class ArchiveTab(val parents: List<Parent>, val onBack: () -> Unit) {
     class Parent(val name: String, val onOpen: () -> Unit)
 
     internal companion object {

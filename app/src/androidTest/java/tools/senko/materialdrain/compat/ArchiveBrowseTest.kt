@@ -55,7 +55,7 @@ class ArchiveBrowseTest {
         Screenshots.capture("archive-top")
         assertTrue("the archive isn't in the path", device.hasObject(By.text("Project backup.zip")))
 
-        // Deeper, then back out one folder at a time, to the folder the archive is in
+        // Deeper, then back out one folder at a time, to the details it was opened from, then the folder it's in
         tap("app")
         waitText("build.gradle.kts")
         tap("src")
@@ -64,8 +64,31 @@ class ArchiveBrowseTest {
         Screenshots.capture("archive-deep")
         back("build.gradle.kts")
         back("settings.gradle.kts")
+        back("unpacked")
         back("Locked.zip")
         assertFalse("still in the archive", device.hasObject(By.text("settings.gradle.kts")))
+    }
+
+    @Test
+    fun backGoesToWhereTheArchiveWasOpenedFrom(): Unit = with(app) {
+        start()
+        openFolder("Projects")
+        openFile("Project backup.zip", By.textContains("unpacked"))
+        tap("Browse")
+        // Another file's details in between, and the screen made again (a rotation)
+        openFile("README.md", By.textContains("Holiday photos"))
+        back("settings.gradle.kts")
+        scenario!!.recreate()
+        waitText("settings.gradle.kts")
+        back("unpacked")
+        assertTrue("not the archive's details", device.hasObject(By.text("Project backup.zip")))
+        back("Locked.zip")
+        assertFalse("still in the archive", device.hasObject(By.text("settings.gradle.kts")))
+        // From its menu: to the folder, though it was opened from its details before
+        tapDesc("More options for Project backup.zip")
+        tap("Browse")
+        waitText("settings.gradle.kts")
+        back("Locked.zip")
     }
 
     @Test
@@ -228,6 +251,7 @@ class ArchiveBrowseTest {
         tap("docs")
         waitText("guide.md")
         back("settings.gradle.kts")
+        back("unpacked")
         back("Sunset over the bay")
         // Again, and out through the path
         tapDesc("More options for Project backup.zip")

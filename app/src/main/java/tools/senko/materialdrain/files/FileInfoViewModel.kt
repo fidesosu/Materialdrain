@@ -603,6 +603,39 @@ class FileInfoViewModel(
         }
     }
 
+    /** The details an archive was opened as a folder from, to go back to: its file, and the files beside that one. */
+    private class KeptDetails(
+        val archive: StorageRef, val node: StorageNode, val incomplete: Boolean, val neighbours: List<StorageNode>, val neighboursByNode: Boolean
+    )
+
+    /** By the tab the archive is open in. The archive opened last in it, so never one of an earlier visit. */
+    private val keptDetails = HashMap<String, KeptDetails>()
+
+    /** Keeps the details shown while [archive], the file they're of, is open as a folder in the tab [tabKey]. */
+    fun keepDetails(tabKey: String, archive: StorageRef) {
+        val state = _uiState.value
+        val node = state.fileInfo ?: return dropKeptDetails(tabKey)
+        keptDetails[tabKey] = KeptDetails(archive, node, state.fileInfoCompleting, neighbours, neighboursByNode)
+    }
+
+    /** An archive opened in the tab [tabKey] from somewhere else than its details. */
+    fun dropKeptDetails(tabKey: String) {
+        keptDetails.remove(tabKey)
+    }
+
+    /** Whether [archive], open in the tab [tabKey], was opened from its details. */
+    fun hasKeptDetails(tabKey: String, archive: StorageRef): Boolean = keptDetails[tabKey]?.archive?.isSameFileAs(archive) == true
+
+    /** Shows the details kept for the tab [tabKey] again, as they were: other files may have been shown since. */
+    fun showKeptDetails(tabKey: String) {
+        val kept = keptDetails.remove(tabKey) ?: return
+        setNeighbours(kept.neighbours, kept.neighboursByNode)
+        setFileInfoFromNode(kept.node)
+        if (kept.incomplete) completeFileInfo(kept.node)
+    }
+
+    private fun StorageRef.isSameFileAs(other: StorageRef) = path.trim('/') == other.path.trim('/') && id == other.id
+
     /** Shows the file that was open when the app was closed. False when there is none, or it belongs to another host. */
     fun restoreOpenedFile(): Boolean {
         val saved = appSettings.openedFile ?: return false

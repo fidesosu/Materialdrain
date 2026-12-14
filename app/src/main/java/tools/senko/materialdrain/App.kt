@@ -308,9 +308,29 @@ fun MaterialdrainScreen() {
 
     // Set when a file's details lead on to what's inside the file (see browseArchive), which is deeper, not back
     var goingDeeper by remember { mutableStateOf(false) }
+    // Set when going back from inside an archive to its details, which is out of it, not deeper
+    var goingBack by remember { mutableStateOf(false) }
+    // The Filesystem tab whose archive was left for its details: it goes up to the folder the archive is in once its page
+    // has slid out, or before anything else is opened
+    var leavingArchive by remember { mutableStateOf<FilesystemViewModel?>(null) }
+    val finishLeavingArchive = {
+        leavingArchive?.let { browser ->
+            leavingArchive = null
+            browser.navigateToParentPath()
+        }
+        Unit
+    }
+    LaunchedEffect(leavingArchive) {
+        if (leavingArchive != null) {
+            delay(PAGE_TRANSITION_MS.toLong())
+            finishLeavingArchive()
+        }
+    }
     val navigateTo = { screen: Screen ->
         if (currentScreen != screen) {
+            finishLeavingArchive()
             goingDeeper = false
+            goingBack = false
             previousScreen = currentScreen
             currentScreen = screen
         }
@@ -328,11 +348,19 @@ fun MaterialdrainScreen() {
         ?.let { filesystemViewModelFor(activeHostId, it, transferOwner, viewModelFactory) }
     val browseArchive: ((OpenArchive) -> Unit)? = archiveTab?.let { tab ->
         { archive ->
+            fileInfoViewModel.keepDetails("$activeHostId:${tab.id}", archive.ref)
+            leavingArchive = null
             if (archiveFilesystem != null) archiveFilesystem.openArchive(archive.ref)
             else openArchives["$activeHostId:${tab.id}"] = archive
             selectTab(tab)
             goingDeeper = true
         }
+    }
+    // Back from the top of an archive to the details it was opened from, in the tab [tabKey]
+    val backToArchiveDetails = { tabKey: String ->
+        fileInfoViewModel.showKeptDetails(tabKey)
+        navigateTo(Screen.FileDetail)
+        goingBack = true
     }
     // Remembered so the app opens where it was closed
     LaunchedEffect(currentScreen) { appContainer.appSettings.lastScreen = currentScreen }
@@ -844,6 +872,7 @@ fun MaterialdrainScreen() {
                     val forward = when {
                         // Into an archive: from its details, or over the tab it's in
                         initialState.screen == Screen.FileDetail && goingDeeper -> true
+                        targetState.screen == Screen.FileDetail && goingBack -> false
                         initialIndex == targetIndex && initialState.screen == targetState.screen -> targetState.archive != null
                         // Between two tabs: the way they lie in the navigation bar
                         initialIndex != -1 && targetIndex != -1 -> targetIndex > initialIndex
@@ -946,11 +975,22 @@ fun MaterialdrainScreen() {
                                 ) { uris -> uploadViewModel.uploadNow(uris, context) } else null,
                                 onBottomBarChange = { pageBottomBars[shown.key] = it },
                                 onBrowseArchive = { archive ->
+                                    fileInfoViewModel.dropKeptDetails("${shown.hostId}:${targetTab?.id}")
                                     if (targetScreen == Screen.Filesystem) tabFilesystem.openArchive(archive.ref)
                                     else openArchives["${shown.hostId}:${targetTab?.id}"] = archive
                                 },
+                                onLeaveArchive = { archive ->
+                                    val tabKey = "${shown.hostId}:${targetTab?.id}"
+                                    if (!fileInfoViewModel.hasKeptDetails(tabKey, archive)) null else {
+                                        {
+                                            backToArchiveDetails(tabKey)
+                                            leavingArchive = tabFilesystem
+                                        }
+                                    }
+                                },
                                 archiveTab = openArchive?.let {
-                                    val close: () -> Unit = { openArchives.remove("${shown.hostId}:${targetTab?.id}") }
+                                    val tabKey = "${shown.hostId}:${targetTab?.id}"
+                                    val close: () -> Unit = { openArchives.remove(tabKey) }
                                     ArchiveTab(
                                         parents = buildList {
                                             add(ArchiveTab.Parent(screenTitle(targetScreen)) {
@@ -961,7 +1001,10 @@ fun MaterialdrainScreen() {
                                                 listsUiState.openedList?.let { list -> add(ArchiveTab.Parent(list.title, close)) }
                                             }
                                         },
-                                        onClose = close
+                                        onBack = {
+                                            if (fileInfoViewModel.hasKeptDetails(tabKey, openArchive.ref)) backToArchiveDetails(tabKey)
+                                            close()
+                                        }
                                     )
                                 }
                             )
