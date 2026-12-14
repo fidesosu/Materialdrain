@@ -1,15 +1,14 @@
 package tools.senko.materialdrain.provider.pixeldrain.internal
 
+import tools.senko.materialdrain.provider.api.contentUriBody
 import android.content.Context
 import android.net.Uri
 import android.util.Log
-import tools.senko.materialdrain.provider.api.queryContentSize
 import io.ktor.client.call.body
 import io.ktor.client.request.headers
 import io.ktor.client.request.prepareDelete
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.HttpResponse
-import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.URLProtocol
@@ -72,17 +71,7 @@ class PixeldrainCoreApiImpl(private val http: PixeldrainHttpClient) : Pixeldrain
         context: Context,
         onProgress: (bytesSent: Long, totalBytes: Long?) -> Unit
     ): FileUploadResponse {
-        val contentResolver = context.contentResolver
-        val mimeType = contentResolver.getType(fileUri) ?: ContentType.Application.OctetStream.toString()
-        val fileSize = queryContentSize(context, fileUri)
-
-        val body = StreamingRequestBody(
-            mediaType = mimeType,
-            length = fileSize ?: -1L,
-            openStream = { contentResolver.openInputStream(fileUri) },
-            onProgress = { sent -> onProgress(sent, fileSize) }
-        )
-        return putFile(apiKey, fileName, body, "network_exception_upload_uri_stream")
+        return putFile(apiKey, fileName, contentUriBody(context, fileUri, onProgress), "network_exception_upload_uri_stream")
     }
 
     private suspend fun putFile(apiKey: String, fileName: String, body: RequestBody, errorCode: String): FileUploadResponse {
@@ -94,9 +83,9 @@ class PixeldrainCoreApiImpl(private val http: PixeldrainHttpClient) : Pixeldrain
         return try {
             val raw = http.send(request)
             if (raw.code == HttpStatusCode.Created.value) {
-                FileUploadResponse(success = true, id = http.json.decodeFromString<FileUploadPutSuccessResponse>(raw.body).id)
+                FileUploadResponse(success = true, id = http.json.decodeFromString<FileUploadPutSuccessResponse>(raw.bodyText).id)
             } else {
-                http.parseError(raw.code, raw.body, "upload_failed_status")
+                http.parseError(raw.code, raw.bodyText, "upload_failed_status")
             }
         } catch (e: CancellationException) {
             throw e
@@ -199,9 +188,9 @@ class PixeldrainCoreApiImpl(private val http: PixeldrainHttpClient) : Pixeldrain
         return try {
             val raw = http.send(request)
             if (raw.code == HttpStatusCode.Created.value) {
-                ApiResponse.Success(http.json.decodeFromString<FileUploadResponse>(raw.body))
+                ApiResponse.Success(http.json.decodeFromString<FileUploadResponse>(raw.bodyText))
             } else {
-                ApiResponse.Error(http.parseError(raw.code, raw.body, "create_list_failed_status"))
+                ApiResponse.Error(http.parseError(raw.code, raw.bodyText, "create_list_failed_status"))
             }
         } catch (e: CancellationException) {
             throw e

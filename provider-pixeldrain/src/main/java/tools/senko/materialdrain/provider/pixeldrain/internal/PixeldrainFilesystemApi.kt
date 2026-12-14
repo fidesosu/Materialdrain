@@ -1,15 +1,14 @@
 package tools.senko.materialdrain.provider.pixeldrain.internal
 
+import tools.senko.materialdrain.provider.api.contentUriBody
 import android.content.Context
 import android.net.Uri
 import android.util.Log
-import tools.senko.materialdrain.provider.api.queryContentSize
 import io.ktor.client.call.body
 import io.ktor.client.request.headers
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.HttpResponse
 import java.io.IOException
-import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.URLProtocol
@@ -90,7 +89,7 @@ class PixeldrainFilesystemApiImpl(private val http: PixeldrainHttpClient) : Pixe
         // Off the main thread, and cancelled with the details. Read whatever the status: a file which can't be read says
         // why in the body
         return try {
-            ApiResponse.Success(http.send(request).body)
+            ApiResponse.Success(http.send(request).bodyText)
         } catch (e: IOException) {
             ApiResponse.Error(FileUploadResponse(success = false, value = "network_error", message = e.message ?: "The archive couldn't be read."))
         }
@@ -190,17 +189,8 @@ class PixeldrainFilesystemApiImpl(private val http: PixeldrainHttpClient) : Pixe
     ): ApiResponse<FileUploadResponse> {
         if (apiKey.isBlank()) return apiKeyMissing("Log in first.")
 
-        val contentResolver = context.contentResolver
-        val mimeType = contentResolver.getType(fileUri) ?: ContentType.Application.OctetStream.toString()
-        val fileSize = queryContentSize(context, fileUri)
-        val body = StreamingRequestBody(
-            mediaType = mimeType,
-            length = fileSize ?: -1L,
-            openStream = { contentResolver.openInputStream(fileUri) },
-            onProgress = { sent -> onProgress(sent, fileSize) }
-        )
         val url = http.filesystemUrl(fsPath).apply { if (makeParents) addQueryParameter("make_parents", "true") }.build()
-        val request = Request.Builder().url(url).header(HttpHeaders.Authorization, http.basicAuth(apiKey)).put(body).build()
+        val request = Request.Builder().url(url).header(HttpHeaders.Authorization, http.basicAuth(apiKey)).put(contentUriBody(context, fileUri, onProgress)).build()
         return execute(request, "File uploaded.", "filesystem_upload", "network_exception_filesystem_upload")
     }
 

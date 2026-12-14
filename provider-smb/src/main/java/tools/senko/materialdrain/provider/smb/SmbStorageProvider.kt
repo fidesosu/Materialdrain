@@ -1,5 +1,7 @@
 package tools.senko.materialdrain.provider.smb
 
+import tools.senko.materialdrain.provider.api.pathBreadcrumb
+import tools.senko.materialdrain.provider.api.foldersFirstByName
 import tools.senko.materialdrain.provider.api.ErrorCodes
 import android.content.Context
 import android.net.Uri
@@ -78,10 +80,10 @@ class SmbStorageProvider(
             if (!dir.isDirectory) return@onShare ApiResponse.Error(ProviderError("not_a_folder", "This is not a folder."))
             val children = dir.listFiles()
                 .map { toNode(it, folder) }
-                .sortedWith(compareBy<StorageNode> { !it.isDirectory }.thenBy { it.name.lowercase() })
+                .sortedWith(foldersFirstByName)
             ApiResponse.Success(
                 StorageListing(
-                    breadcrumb = breadcrumbFor(folder),
+                    breadcrumb = pathBreadcrumb(folder),
                     children = children,
                     canWrite = ProviderCapability.UPLOAD in capabilities,
                     canDelete = ProviderCapability.DELETE in capabilities
@@ -255,15 +257,6 @@ class SmbStorageProvider(
             modifiedAt = item.lastModified.takeIf { it > 0 }?.let { Instant.ofEpochMilli(it).toString() },
             mimeType = if (directory) null else URLConnection.guessContentTypeFromName(name)
         )
-    }
-
-    private fun breadcrumbFor(path: String): List<StorageNode> {
-        if (path.isEmpty()) return emptyList()
-        var built = ""
-        return path.split('/').map { segment ->
-            built = if (built.isEmpty()) segment else "$built/$segment"
-            StorageNode(ref = StorageRef(path = built), name = segment, isDirectory = true)
-        }
     }
 
     private fun notFound(): ProviderError = ProviderError(ErrorCodes.NOT_FOUND, "This item isn't on the share any more.")

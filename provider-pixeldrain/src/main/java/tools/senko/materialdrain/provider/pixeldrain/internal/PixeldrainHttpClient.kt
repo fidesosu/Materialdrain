@@ -1,9 +1,10 @@
 package tools.senko.materialdrain.provider.pixeldrain.internal
 
-import tools.senko.materialdrain.provider.api.addHttpInterceptors
-import android.content.Context
-import android.net.Uri
-import tools.senko.materialdrain.provider.api.queryContentSize
+import tools.senko.materialdrain.provider.api.send
+import tools.senko.materialdrain.provider.api.hostHttpClient
+import tools.senko.materialdrain.provider.api.execute
+import tools.senko.materialdrain.provider.api.copyTo
+import tools.senko.materialdrain.provider.api.HttpResult
 import android.util.Base64
 import android.util.Log
 import io.ktor.client.HttpClient
@@ -20,61 +21,16 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.Json
-import okhttp3.Call
 import okhttp3.HttpUrl
-import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
-import okhttp3.RequestBody
-import okio.BufferedSink
-import okio.buffer
-import okio.sink
-import okio.source
 import java.io.IOException
-import java.io.InputStream
 import java.io.OutputStream
-import java.util.concurrent.TimeUnit
-import tools.senko.materialdrain.provider.api.ProgressThrottle
 
 internal const val PIXELDRAIN_HOST = "pixeldrain.com"
 private const val TAG_HTTP = "PIXEL_HTTP"
-private const val TRANSFER_CHUNK_BYTES = 64L * 1024
-
-/** Streams an InputStream straight into the OkHttp socket sink, without any intermediate channel. */
-internal class StreamingRequestBody(
-    private val mediaType: String?,
-    private val length: Long,
-    private val openStream: () -> InputStream?,
-    private val onProgress: (bytesSent: Long) -> Unit
-) : RequestBody() {
-    override fun contentType() = mediaType?.toMediaTypeOrNull()
-    override fun contentLength() = length
-
-    override fun writeTo(sink: BufferedSink) {
-        val input = openStream() ?: throw IOException("Failed to open input stream for upload.")
-        val progress = ProgressThrottle(onProgress)
-        var sent = 0L
-        input.source().use { source ->
-            while (true) {
-                val read = source.read(sink.buffer, TRANSFER_CHUNK_BYTES)
-                if (read == -1L) break
-                sink.emitCompleteSegments()
-                sent += read
-                progress.update(sent)
-            }
-        }
-        progress.finish(sent)
-    }
-}
-
-internal class RawResponse(val code: Int, val body: String) {
-    val isSuccessful: Boolean get() = code in 200..299
-}
 
 /**
  * Shared networking used by the core, filesystem and user API implementations: one OkHttp
@@ -83,13 +39,7 @@ internal class RawResponse(val code: Int, val body: String) {
  */
 class PixeldrainHttpClient(private val logRequests: Boolean = false) {
 
-    internal val okHttpClient: OkHttpClient = OkHttpClient.Builder()
-        .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .writeTimeout(0, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.SECONDS)
-        .addHttpInterceptors()
-        .build()
+    internal val okHttpClient: OkHttpClient = hostHttpClient { protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1)) }
 
     internal val json = Json {
         isLenient = true
@@ -148,24 +98,8 @@ class PixeldrainHttpClient(private val logRequests: Boolean = false) {
         return builder
     }
 
-    /** Executes the call on an IO thread; cancelling the calling coroutine aborts the socket immediately. */
-    internal suspend fun <T> executeCancellable(call: Call, block: () -> T): T = coroutineScope {
-        val worker = async(Dispatchers.IO) { block() }
-        try {
-            worker.await()
-        } catch (e: CancellationException) {
-            call.cancel()
-            throw e
-        }
-    }
-
     /** Sends a request and buffers the whole (small) response body. Throws IOException on network errors. */
-    internal suspend fun send(request: Request): RawResponse {
-        val call = okHttpClient.newCall(request)
-        return executeCancellable(call) {
-            call.execute().use { response -> RawResponse(response.code, response.body.string()) }
-        }
-    }
+    internal suspend fun send(request: Request): HttpResult = okHttpClient.send(request)
 
     /** Streams the response body of [request] into [outputStream]. */
     internal suspend fun downloadToStream(
@@ -173,35 +107,17 @@ class PixeldrainHttpClient(private val logRequests: Boolean = false) {
         outputStream: OutputStream,
         onProgress: (bytesRead: Long, totalBytes: Long?) -> Unit
     ): ApiResponse<Long> {
-        val call = okHttpClient.newCall(request)
         return try {
-            executeCancellable(call) {
-                call.execute().use { response ->
-                    val body = response.body
-                    if (response.code == 200) {
-                        val totalBytesFromServer = body.contentLength().takeIf { it >= 0 }
-                        val progress = ProgressThrottle { onProgress(it, totalBytesFromServer) }
-                        var totalBytesCopied = 0L
-                        try {
-                            val sink = outputStream.sink().buffer()
-                            val source = body.source()
-                            while (true) {
-                                val read = source.read(sink.buffer, TRANSFER_CHUNK_BYTES)
-                                if (read == -1L) break
-                                sink.emitCompleteSegments()
-                                totalBytesCopied += read
-                                progress.update(totalBytesCopied)
-                            }
-                            sink.flush()
-                            progress.finish(totalBytesCopied)
-                            ApiResponse.Success(totalBytesCopied)
-                        } catch (e: IOException) {
-                            Log.e(TAG_HTTP, "IOException during stream copy: ${e.message}", e)
-                            ApiResponse.Error(FileUploadResponse(success = false, value = "download_stream_copy_error", message = e.message ?: "Error copying download stream"))
-                        }
-                    } else {
-                        ApiResponse.Error(parseError(response.code, body.string(), "download_failed_status"))
+            okHttpClient.execute(request) { response ->
+                if (response.code == 200) {
+                    try {
+                        ApiResponse.Success(response.body.copyTo(outputStream, onProgress))
+                    } catch (e: IOException) {
+                        Log.e(TAG_HTTP, "IOException during stream copy: ${e.message}", e)
+                        ApiResponse.Error(FileUploadResponse(success = false, value = "download_stream_copy_error", message = e.message ?: "Error copying download stream"))
                     }
+                } else {
+                    ApiResponse.Error(parseError(response.code, response.body.string(), "download_failed_status"))
                 }
             }
         } catch (e: CancellationException) {
@@ -228,12 +144,12 @@ class PixeldrainHttpClient(private val logRequests: Boolean = false) {
         }
 
     /** Maps a buffered response of a modifying call to the common result type. */
-    internal fun mutationResult(raw: RawResponse, successMessage: String, errorFallback: String): ApiResponse<FileUploadResponse> =
+    internal fun mutationResult(raw: HttpResult, successMessage: String, errorFallback: String): ApiResponse<FileUploadResponse> =
         if (raw.isSuccessful) {
             // Success bodies are either the {success, value, message} object or a node object
-            val parsed = try { json.decodeFromString<FileUploadResponse>(raw.body) } catch (_: Exception) { null }
+            val parsed = try { json.decodeFromString<FileUploadResponse>(raw.bodyText) } catch (_: Exception) { null }
             ApiResponse.Success(parsed ?: FileUploadResponse(success = true, value = "ok", message = successMessage))
         } else {
-            ApiResponse.Error(parseError(raw.code, raw.body, errorFallback))
+            ApiResponse.Error(parseError(raw.code, raw.bodyText, errorFallback))
         }
 }

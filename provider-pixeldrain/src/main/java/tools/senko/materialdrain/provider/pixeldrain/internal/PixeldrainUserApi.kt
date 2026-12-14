@@ -1,5 +1,6 @@
 package tools.senko.materialdrain.provider.pixeldrain.internal
 
+import tools.senko.materialdrain.provider.api.execute
 import android.util.Log
 import io.ktor.client.call.body
 import io.ktor.client.request.headers
@@ -121,9 +122,9 @@ class PixeldrainUserApiImpl(private val http: PixeldrainHttpClient) : Pixeldrain
         return try {
             val raw = http.send(request)
             when (raw.code) {
-                HttpStatusCode.Created.value -> ApiResponse.Success(LoginResult.LoggedIn(http.json.decodeFromString<LoginSession>(raw.body)))
+                HttpStatusCode.Created.value -> ApiResponse.Success(LoginResult.LoggedIn(http.json.decodeFromString<LoginSession>(raw.bodyText)))
                 HttpStatusCode.Accepted.value -> ApiResponse.Success(LoginResult.LoginLinkSent)
-                else -> ApiResponse.Error(http.parseError(raw.code, raw.body, "login_failed_status"))
+                else -> ApiResponse.Error(http.parseError(raw.code, raw.bodyText, "login_failed_status"))
             }
         } catch (e: CancellationException) {
             throw e
@@ -146,11 +147,11 @@ class PixeldrainUserApiImpl(private val http: PixeldrainHttpClient) : Pixeldrain
         return try {
             val raw = http.send(request)
             val parsed = if (raw.isSuccessful) {
-                try { http.json.decodeFromString<FileUploadResponse>(raw.body) } catch (_: Exception) { null }
+                try { http.json.decodeFromString<FileUploadResponse>(raw.bodyText) } catch (_: Exception) { null }
             } else null
             // The API states that when the value is not "ok" the session is still usable
             if (parsed != null && parsed.value == "ok") ApiResponse.Success(parsed)
-            else ApiResponse.Error(parsed ?: http.parseError(raw.code, raw.body, "logout_failed_status"))
+            else ApiResponse.Error(parsed ?: http.parseError(raw.code, raw.bodyText, "logout_failed_status"))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -279,14 +280,11 @@ class PixeldrainUserApiImpl(private val http: PixeldrainHttpClient) : Pixeldrain
         // The answer is a redirect to the checkout page, which is opened in the browser rather than followed here
         val client = http.okHttpClient.newBuilder().followRedirects(false).followSslRedirects(false).build()
         return try {
-            val call = client.newCall(request)
-            http.executeCancellable(call) {
-                call.execute().use { response ->
-                    val location = response.header(HttpHeaders.Location)
-                    when {
-                        response.isRedirect && !location.isNullOrBlank() -> ApiResponse.Success(response.request.url.resolve(location)?.toString() ?: location)
-                        else -> ApiResponse.Error(http.parseError(response.code, response.body.string(), "pay_invoice_failed_status"))
-                    }
+            client.execute(request) { response ->
+                val location = response.header(HttpHeaders.Location)
+                when {
+                    response.isRedirect && !location.isNullOrBlank() -> ApiResponse.Success(response.request.url.resolve(location)?.toString() ?: location)
+                    else -> ApiResponse.Error(http.parseError(response.code, response.body.string(), "pay_invoice_failed_status"))
                 }
             }
         } catch (e: CancellationException) {
@@ -335,10 +333,10 @@ class PixeldrainUserApiImpl(private val http: PixeldrainHttpClient) : Pixeldrain
         return try {
             val raw = http.send(request.header(HttpHeaders.Authorization, http.basicAuth(apiKey)).build())
             when {
-                !raw.isSuccessful -> ApiResponse.Error(http.parseError(raw.code, raw.body, "${name}_failed_status"))
-                raw.body.isBlank() && T::class == FileUploadResponse::class ->
+                !raw.isSuccessful -> ApiResponse.Error(http.parseError(raw.code, raw.bodyText, "${name}_failed_status"))
+                raw.bodyText.isBlank() && T::class == FileUploadResponse::class ->
                     ApiResponse.Success(FileUploadResponse(success = true, value = "ok") as T)
-                else -> ApiResponse.Success(accountJson.decodeFromString<T>(raw.body))
+                else -> ApiResponse.Success(accountJson.decodeFromString<T>(raw.bodyText))
             }
         } catch (e: CancellationException) {
             throw e

@@ -1,5 +1,10 @@
 package tools.senko.materialdrain.provider.s3
 
+import tools.senko.materialdrain.provider.api.reachingHost
+import tools.senko.materialdrain.provider.api.map
+import tools.senko.materialdrain.provider.api.HttpResult
+import tools.senko.materialdrain.provider.api.pathBreadcrumb
+import tools.senko.materialdrain.provider.api.foldersFirstByName
 import tools.senko.materialdrain.provider.api.ErrorCodes
 import android.content.Context
 import android.net.Uri
@@ -22,6 +27,7 @@ import tools.senko.materialdrain.provider.api.StorageProvider
 import tools.senko.materialdrain.provider.api.StorageRef
 import java.io.OutputStream
 
+private const val BAD_ADDRESS = "The endpoint/bucket address couldn't be resolved."
 private const val MAX_LIST_PAGES = 10
 private const val MAX_RENAME_DELETE_PAGES = 50
 private const val SHARE_LINK_EXPIRY_SECONDS = 3600L
@@ -84,15 +90,10 @@ class S3StorageProvider(
             var token: String? = null
             var pages = 0
             do {
-                val result = try {
-                    client.listObjects(queryPrefix, "/", token, 1000, accessKeyId, secretAccessKey, config.region)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    return ApiResponse.Error(networkError(e))
-                } ?: return ApiResponse.Error(badEndpoint())
-                if (!result.isSuccessful) return ApiResponse.Error(statusError(result))
-                val parsed = S3Xml.parseListResult(result.bodyText) ?: return ApiResponse.Error(ProviderError("bad_response", "The server's response couldn't be parsed."))
+                val parsed = when (val page = listPage(queryPrefix, "/", token, 1000, accessKeyId, secretAccessKey)) {
+                    is ApiResponse.Success -> page.data
+                    is ApiResponse.Error -> return page
+                }
                 objects += parsed.objects
                 prefixes += parsed.commonPrefixes
                 token = parsed.nextContinuationToken
@@ -114,10 +115,10 @@ class S3StorageProvider(
                     StorageNode(ref = StorageRef(path = childPath), name = it, isDirectory = false, size = obj.size, modifiedAt = obj.lastModified)
                 }
             }
-            val children = (folderNodes + fileNodes).sortedWith(compareBy<StorageNode> { !it.isDirectory }.thenBy { it.name.lowercase() })
+            val children = (folderNodes + fileNodes).sortedWith(foldersFirstByName)
             return ApiResponse.Success(
                 StorageListing(
-                    breadcrumb = breadcrumbFor(normalizedPath),
+                    breadcrumb = pathBreadcrumb(normalizedPath),
                     children = children,
                     canWrite = ProviderCapability.UPLOAD in capabilities,
                     canDelete = ProviderCapability.DELETE in capabilities
@@ -130,32 +131,17 @@ class S3StorageProvider(
         ): ApiResponse<StorageNode> {
             val normalizedPath = path.trim('/')
             val (accessKeyId, secretAccessKey) = credentialsOrError() ?: return ApiResponse.Error(missingCredentials())
-            val result = try {
-                client.putObject(fullKey(normalizedPath), fileUri, context, accessKeyId, secretAccessKey, config.region, onProgress)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                return ApiResponse.Error(networkError(e))
-            } ?: return ApiResponse.Error(badEndpoint())
-            if (!result.isSuccessful) return ApiResponse.Error(statusError(result))
-            return ApiResponse.Success(StorageNode(ref = StorageRef(path = normalizedPath), name = normalizedPath.substringAfterLast('/'), isDirectory = false))
+            return sending { client.putObject(fullKey(normalizedPath), fileUri, context, accessKeyId, secretAccessKey, config.region, onProgress) }
+                .map { StorageNode(ref = StorageRef(path = normalizedPath), name = normalizedPath.substringAfterLast('/'), isDirectory = false) }
         }
 
         override suspend fun download(path: String, outputStream: OutputStream, onProgress: (read: Long, total: Long?) -> Unit): ApiResponse<Long> {
             val normalizedPath = path.trim('/')
             val (accessKeyId, secretAccessKey) = credentialsOrError() ?: return ApiResponse.Error(missingCredentials())
-            var totalCopied = 0L
-            val code = try {
-                client.getObject(fullKey(normalizedPath), accessKeyId, secretAccessKey, config.region, outputStream) { read, total ->
-                    totalCopied = read; onProgress(read, total)
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                return ApiResponse.Error(networkError(e))
-            } ?: return ApiResponse.Error(badEndpoint())
-            return if (code in 200..299) ApiResponse.Success(totalCopied)
-            else ApiResponse.Error(ProviderError("download_failed_status_$code", "Download failed: HTTP $code"))
+            return when (val answer = reachingHost(BAD_ADDRESS) { client.getObject(fullKey(normalizedPath), accessKeyId, secretAccessKey, config.region, outputStream, onProgress) }) {
+                is ApiResponse.Success -> answer.data.toApiResponse()
+                is ApiResponse.Error -> answer
+            }
         }
 
         override suspend fun createDirectory(path: String, makeParents: Boolean): ApiResponse<Unit> {
@@ -164,14 +150,7 @@ class S3StorageProvider(
             val normalizedPath = path.trim('/')
             if (normalizedPath.isEmpty()) return ApiResponse.Error(ProviderError("invalid_path", "A folder needs a name."))
             val (accessKeyId, secretAccessKey) = credentialsOrError() ?: return ApiResponse.Error(missingCredentials())
-            val result = try {
-                client.putEmptyObject("${fullKey(normalizedPath)}/", accessKeyId, secretAccessKey, config.region)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                return ApiResponse.Error(networkError(e))
-            } ?: return ApiResponse.Error(badEndpoint())
-            return if (result.isSuccessful) ApiResponse.Success(Unit) else ApiResponse.Error(statusError(result))
+            return sending { client.putEmptyObject("${fullKey(normalizedPath)}/", accessKeyId, secretAccessKey, config.region) }.map { }
         }
 
         override suspend fun rename(path: String, targetPath: String, makeParents: Boolean): ApiResponse<StorageNode> {
@@ -243,10 +222,7 @@ class S3StorageProvider(
                 val failed = keys.count { sending { client.deleteObject(it, accessKeyId, secretAccessKey, config.region) } is ApiResponse.Error }
                 return if (failed == 0) ApiResponse.Success(Unit) else ApiResponse.Error(ProviderError("delete_partial_failure", "$failed of ${keys.size} items couldn't be deleted."))
             }
-            return when (val result = sending { client.deleteObject(key, accessKeyId, secretAccessKey, config.region) }) {
-                is ApiResponse.Success -> ApiResponse.Success(Unit)
-                is ApiResponse.Error -> result
-            }
+            return sending { client.deleteObject(key, accessKeyId, secretAccessKey, config.region) }.map { }
         }
     }
 
@@ -254,15 +230,11 @@ class S3StorageProvider(
      * Sends one request: an error for a host which can't be reached or refuses it, also when it does so inside a "200 OK",
      * as S3 may for a copy which fails after it has started to answer.
      */
-    private suspend fun sending(request: suspend () -> S3Result?): ApiResponse<S3Result> {
-        val result = try {
-            request()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            return ApiResponse.Error(networkError(e))
-        } ?: return ApiResponse.Error(badEndpoint())
-        return if (result.isSuccessful && !S3Xml.isError(result.bodyText)) ApiResponse.Success(result) else ApiResponse.Error(statusError(result))
+    private suspend fun sending(request: suspend () -> HttpResult?): ApiResponse<HttpResult> {
+        val answer = reachingHost(BAD_ADDRESS) { request() }
+        if (answer !is ApiResponse.Success) return answer
+        val result = answer.data
+        return if (result.isSuccessful && !S3Xml.isError(result.bodyText)) answer else ApiResponse.Error(statusError(result))
     }
 
     /** One page of what's listed under [prefix]; [delimiter] null for the whole subtree. */
@@ -336,7 +308,7 @@ class S3StorageProvider(
                     FieldValidation("credentials", "Credentials", ok = false, inconclusive = true, message = "Not checked: the endpoint couldn't be reached")
                 )
             )
-        } ?: return ProviderValidationResult(listOf(FieldValidation("endpoint", "Endpoint", ok = false, message = "The endpoint/bucket address couldn't be resolved.")))
+        } ?: return ProviderValidationResult(listOf(FieldValidation("endpoint", "Endpoint", ok = false, message = BAD_ADDRESS)))
 
         return when {
             result.isSuccessful -> ProviderValidationResult(
@@ -359,23 +331,10 @@ class S3StorageProvider(
 
     // --- Helpers ---
 
-    private fun breadcrumbFor(path: String): List<StorageNode> {
-        if (path.isEmpty()) return emptyList()
-        var built = ""
-        return path.split('/').map { segment ->
-            built = if (built.isEmpty()) segment else "$built/$segment"
-            StorageNode(ref = StorageRef(path = built), name = segment, isDirectory = true)
-        }
-    }
-
-    private fun statusError(result: S3Result): ProviderError =
+    private fun statusError(result: HttpResult): ProviderError =
         ProviderError(code = "http_${result.code}", message = "Request failed: ${S3Xml.parseErrorMessage(result.bodyText) ?: "HTTP ${result.code}"}", httpStatus = result.code)
 
-    private fun networkError(e: Exception): ProviderError = ProviderError(ErrorCodes.NETWORK_ERROR, e.message ?: "Couldn't reach the server.")
-
     private fun alreadyExists(): ProviderError = ProviderError(ErrorCodes.ALREADY_EXISTS, "An item with this name already exists.")
-
-    private fun badEndpoint(): ProviderError = ProviderError("bad_endpoint", "The endpoint/bucket address couldn't be resolved.")
 
     private fun missingCredentials(): ProviderError = ProviderError("credentials_missing", "Enter the Access Key ID and Secret Access Key for this host.")
 }

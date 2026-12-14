@@ -32,3 +32,9 @@ sealed class ApiResponse<out T> {
     data class Success<out T>(val data: T) : ApiResponse<T>()
     data class Error(val error: ProviderError) : ApiResponse<Nothing>()
 }
+
+/** This result with its data turned into something else; an error stays as it is. */
+inline fun <T, R> ApiResponse<T>.map(transform: (T) -> R): ApiResponse<R> = when (this) {
+    is ApiResponse.Success -> ApiResponse.Success(transform(data))
+    is ApiResponse.Error -> this
+}

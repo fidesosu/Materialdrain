@@ -1,30 +1,26 @@
 package tools.senko.materialdrain.provider.genericrest
 
-import tools.senko.materialdrain.provider.api.addHttpInterceptors
+import tools.senko.materialdrain.provider.api.send
+import tools.senko.materialdrain.provider.api.hostHttpClient
+import tools.senko.materialdrain.provider.api.execute
+import tools.senko.materialdrain.provider.api.copyTo
+import tools.senko.materialdrain.provider.api.contentUriBody
+import tools.senko.materialdrain.provider.api.HttpResult
+import tools.senko.materialdrain.provider.api.HttpDownload
 import android.content.Context
 import android.net.Uri
-import tools.senko.materialdrain.provider.api.queryContentSize
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import okhttp3.FormBody
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
-import okio.BufferedSink
-import okio.buffer
-import tools.senko.materialdrain.provider.api.ProgressThrottle
-import okio.sink
-import okio.source
 import tools.senko.materialdrain.provider.api.BodyEncoding
 import tools.senko.materialdrain.provider.api.EndpointConfig
 import tools.senko.materialdrain.provider.api.LoginBody
@@ -32,41 +28,6 @@ import tools.senko.materialdrain.provider.api.LoginEndpoint
 import tools.senko.materialdrain.provider.api.ProviderLog
 import java.io.IOException
 import java.net.URLEncoder
-import java.io.InputStream
-import java.util.concurrent.TimeUnit
-
-internal class GenericRestResult(val code: Int, val bodyText: String) {
-    val isSuccessful: Boolean get() = code in 200..299
-}
-
-/** Streams an [openStream] straight into the OkHttp socket sink, mirroring the pattern used for Pixeldrain uploads. */
-private class StreamingBody(
-    private val mediaType: String?,
-    private val length: Long,
-    private val openStream: () -> InputStream?,
-    private val onProgress: (sent: Long) -> Unit
-) : RequestBody() {
-    override fun contentType() = mediaType?.toMediaTypeOrNull()
-    override fun contentLength() = length
-
-    override fun writeTo(sink: BufferedSink) {
-        val input = openStream() ?: throw IOException("Failed to open input stream for upload.")
-        // A read gives at most one 8 KB segment: reporting each would be over a thousand updates a second of the
-        // screen and the notification, so they're passed on a few times a second (the last one always)
-        val progress = ProgressThrottle(onProgress)
-        var sent = 0L
-        input.source().use { source ->
-            while (true) {
-                val read = source.read(sink.buffer, 64L * 1024)
-                if (read == -1L) break
-                sink.emitCompleteSegments()
-                sent += read
-                progress.update(sent)
-            }
-        }
-        progress.finish(sent)
-    }
-}
 
 /** An auth header (name to value), decided by the provider from the entered credentials; null sends none. */
 internal typealias AuthHeader = Pair<String, String>?
@@ -96,12 +57,7 @@ internal fun fieldValue(template: String, placeholders: Map<String, String>): St
  */
 internal class GenericRestClient(private val baseUrl: String) {
 
-    val okHttpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .writeTimeout(0, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.SECONDS)
-        .addHttpInterceptors()
-        .build()
+    val okHttpClient: OkHttpClient = hostHttpClient()
 
     /** Resolves {placeholder} tokens in [endpoint]'s path against [baseUrl], then adds its query parameters. */
     fun resolveUrl(endpoint: EndpointConfig, placeholders: Map<String, String>): HttpUrl? {
@@ -141,14 +97,14 @@ internal class GenericRestClient(private val baseUrl: String) {
         return if (endpoint.method.uppercase() in BODY_REQUIRED_METHODS) ByteArray(0).toRequestBody(null) else null
     }
 
-    suspend fun executeBuffered(endpoint: EndpointConfig, placeholders: Map<String, String>, auth: AuthHeader): GenericRestResult? {
+    suspend fun executeBuffered(endpoint: EndpointConfig, placeholders: Map<String, String>, auth: AuthHeader): HttpResult? {
         val url = resolveUrl(endpoint, placeholders) ?: return null
         val request = Request.Builder().url(url).method(endpoint.method, requestBody(endpoint, placeholders)).applyAuth(auth).build()
-        return execute(request)
+        return send(request)
     }
 
     /** Sends the sign-in request of [login], see [AuthHeaders.loginFields] for how its fields are filled in. */
-    suspend fun login(login: LoginEndpoint, username: String, password: String, otp: String?): GenericRestResult? {
+    suspend fun login(login: LoginEndpoint, username: String, password: String, otp: String?): HttpResult? {
         val url = resolveUrl(login.path, emptyMap()) ?: return null
         val values = AuthHeaders.loginFields(login.fields, username, password, otp)
         val body: RequestBody = when (login.body) {
@@ -156,7 +112,7 @@ internal class GenericRestClient(private val baseUrl: String) {
             LoginBody.JSON -> JsonObject(values.mapValues { JsonPrimitive(it.value) }).toString()
                 .toRequestBody("application/json".toMediaType())
         }
-        return execute(Request.Builder().url(url).method(login.method, body).build())
+        return send(Request.Builder().url(url).method(login.method, body).build())
     }
 
     suspend fun executeUpload(
@@ -167,20 +123,15 @@ internal class GenericRestClient(private val baseUrl: String) {
         fileUri: Uri,
         context: Context,
         onProgress: (sent: Long, total: Long?) -> Unit
-    ): GenericRestResult? {
+    ): HttpResult? {
         val url = resolveUrl(endpoint, placeholders) ?: return null
-        val contentResolver = context.contentResolver
-        val mimeType = contentResolver.getType(fileUri) ?: "application/octet-stream"
-        val fileSize = queryContentSize(context, fileUri)
+        val file = contentUriBody(context, fileUri, onProgress)
         val body: RequestBody = when (endpoint.body) {
-            BodyEncoding.MULTIPART -> MultipartBody.Builder().setType(MultipartBody.FORM).addFormDataPart(
-                "file", fileName,
-                StreamingBody(mimeType, fileSize ?: -1L, { contentResolver.openInputStream(fileUri) }) { sent -> onProgress(sent, fileSize) }
-            ).build()
-            BodyEncoding.RAW, BodyEncoding.FORM, BodyEncoding.JSON -> StreamingBody(mimeType, fileSize ?: -1L, { contentResolver.openInputStream(fileUri) }) { sent -> onProgress(sent, fileSize) }
+            BodyEncoding.MULTIPART -> MultipartBody.Builder().setType(MultipartBody.FORM).addFormDataPart("file", fileName, file).build()
+            BodyEncoding.RAW, BodyEncoding.FORM, BodyEncoding.JSON -> file
         }
         val request = Request.Builder().url(url).method(endpoint.method, body).applyAuth(auth).build()
-        return execute(request)
+        return send(request)
     }
 
     suspend fun executeDownload(
@@ -189,42 +140,18 @@ internal class GenericRestClient(private val baseUrl: String) {
         auth: AuthHeader,
         outputStream: java.io.OutputStream,
         onProgress: (read: Long, total: Long?) -> Unit
-    ): Int? {
+    ): HttpDownload? {
         val url = resolveUrl(endpoint, placeholders) ?: return null
         val request = Request.Builder().url(url).method(endpoint.method, null).applyAuth(auth).build()
-        val call = okHttpClient.newCall(request)
-        return coroutineScope {
-            val worker = async(Dispatchers.IO) {
-                val started = System.nanoTime()
-                ProviderLog.d("Http", "${request.method} ${request.url} (download)")
-                call.execute().use { response ->
-                    if (!response.isSuccessful) logResponse(request, response.code, started, response.body.string())
-                    if (response.isSuccessful) {
-                        ProviderLog.d("Http", "${request.method} ${request.url} -> ${response.code}, streaming ${response.body.contentLength()} bytes")
-                        val body = response.body
-                        val total = body.contentLength().takeIf { it >= 0 }
-                        val sink = outputStream.sink().buffer()
-                        val source = body.source()
-                        var copied = 0L
-                        val progress = ProgressThrottle { onProgress(it, total) }
-                        while (true) {
-                            val read = source.read(sink.buffer, 64L * 1024)
-                            if (read == -1L) break
-                            sink.emitCompleteSegments()
-                            copied += read
-                            progress.update(copied)
-                        }
-                        progress.finish(copied)
-                        sink.flush()
-                    }
-                    response.code
-                }
-            }
-            try {
-                worker.await()
-            } catch (e: CancellationException) {
-                call.cancel()
-                throw e
+        val started = System.nanoTime()
+        ProviderLog.d("Http", "${request.method} ${request.url} (download)")
+        return okHttpClient.execute(request) { response ->
+            if (response.isSuccessful) {
+                ProviderLog.d("Http", "${request.method} ${request.url} -> ${response.code}, streaming ${response.body.contentLength()} bytes")
+                HttpDownload(response.code, response.body.copyTo(outputStream, onProgress))
+            } else {
+                logResponse(request, response.code, started, response.body.string())
+                HttpDownload(response.code, 0L)
             }
         }
     }
@@ -237,7 +164,7 @@ internal class GenericRestClient(private val baseUrl: String) {
     suspend fun probe(path: String, placeholders: Map<String, String>): Int? {
         val url = resolveUrl(path, placeholders) ?: return null
         return try {
-            execute(Request.Builder().url(url).head().build()).code
+            send(Request.Builder().url(url).head().build()).code
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -245,26 +172,14 @@ internal class GenericRestClient(private val baseUrl: String) {
         }
     }
 
-    private suspend fun execute(request: Request): GenericRestResult = coroutineScope {
-        val call = okHttpClient.newCall(request)
-        val worker = async(Dispatchers.IO) {
-            val started = System.nanoTime()
-            ProviderLog.d("Http", "${request.method} ${request.url}")
-            try {
-                call.execute().use { response ->
-                    val body = response.body.string()
-                    logResponse(request, response.code, started, body)
-                    GenericRestResult(response.code, body)
-                }
-            } catch (e: IOException) {
-                ProviderLog.e("Http", "${request.method} ${request.url} failed after ${elapsedMs(started)} ms: ${e.message}", e)
-                throw e
-            }
-        }
-        try {
-            worker.await()
-        } catch (e: CancellationException) {
-            call.cancel()
+    /** Sends [request] and reads the whole answer, with both in the log. */
+    private suspend fun send(request: Request): HttpResult {
+        val started = System.nanoTime()
+        ProviderLog.d("Http", "${request.method} ${request.url}")
+        return try {
+            okHttpClient.send(request).also { logResponse(request, it.code, started, it.bodyText) }
+        } catch (e: IOException) {
+            ProviderLog.e("Http", "${request.method} ${request.url} failed after ${elapsedMs(started)} ms: ${e.message}", e)
             throw e
         }
     }
