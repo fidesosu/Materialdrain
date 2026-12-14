@@ -257,10 +257,10 @@ private fun FullScreenPageContent(page: FullScreenFile, apiKey: String?, onDismi
     }
 }
 
-/** A song's page: the song over the whole screen, as the player over the app shows one (see AudioPlayerFullscreen). */
+/** A song's page: the song over the whole screen, as the player over the app shows one (see SongDetailsFullscreen). */
 @Composable
 private fun SongPage(page: FullScreenFile, uri: Uri, song: FullScreenContent.Song, onBack: () -> Unit) {
-    AudioPlayerFullscreen(
+    SongDetailsFullscreen(
         audioUri = uri,
         apiKey = song.apiKey,
         title = page.title,

@@ -65,18 +65,18 @@ import tools.senko.materialdrain.files.SelectionBarHeight
 import tools.senko.materialdrain.download.openDownloadedFile
 import tools.senko.materialdrain.hosts.HostSwitcher
 import tools.senko.materialdrain.hosts.hostOptions
-import tools.senko.materialdrain.files.FileInfoDetailsCard
-import tools.senko.materialdrain.files.FileInfoViewModel
+import tools.senko.materialdrain.files.FileDetailsScreen
+import tools.senko.materialdrain.files.FilesViewModel
 import tools.senko.materialdrain.browser.BrowserMode
 import tools.senko.materialdrain.provider.PIXELDRAIN_PROVIDER_ID
 import tools.senko.materialdrain.provider.api.ProviderCapability
 import tools.senko.materialdrain.browser.BrowserScreen
 import tools.senko.materialdrain.browser.SharedUpload
-import tools.senko.materialdrain.ui.media.AudioPlayerView
+import tools.senko.materialdrain.ui.media.SongPlayerSheet
 import tools.senko.materialdrain.ui.media.BackgroundMiniPlayer
-import tools.senko.materialdrain.ui.media.LocalOpenAudioPlayer
+import tools.senko.materialdrain.ui.media.LocalOpenSongPlayer
 import tools.senko.materialdrain.ui.media.LocalSongCardShown
-import tools.senko.materialdrain.ui.media.rememberAudioPlayerSheetState
+import tools.senko.materialdrain.ui.media.rememberSongPlayerSheetState
 import tools.senko.materialdrain.ui.media.rememberBackgroundSong
 import tools.senko.materialdrain.ui.media.rememberPlaybackController
 import tools.senko.materialdrain.filesystem.FilesystemViewModel
@@ -88,7 +88,7 @@ import tools.senko.materialdrain.settings.ui.HOSTS_CATEGORY_ID
 import tools.senko.materialdrain.settings.DataSaverState
 import tools.senko.materialdrain.settings.LocalDataSaver
 import tools.senko.materialdrain.settings.ui.AuthViewModel
-import tools.senko.materialdrain.settings.ui.ProviderSettingsViewModel
+import tools.senko.materialdrain.settings.ui.HostsSettingsViewModel
 import tools.senko.materialdrain.settings.ui.SettingsScreenContent
 import tools.senko.materialdrain.settings.ui.settingsCategory
 import tools.senko.materialdrain.settings.ui.settingsCatalog
@@ -157,22 +157,22 @@ fun MaterialdrainScreen() {
     // filesystem has one per Filesystem tab, see filesystemViewModelFor
     val transferOwner = appContainer.transferViewModelStoreOwner
     val uploadViewModel: UploadViewModel = viewModel(viewModelStoreOwner = transferOwner, factory = viewModelFactory)
-    val fileInfoViewModel: FileInfoViewModel = viewModel(viewModelStoreOwner = transferOwner, factory = viewModelFactory)
+    val filesViewModel: FilesViewModel = viewModel(viewModelStoreOwner = transferOwner, factory = viewModelFactory)
     val listViewModel: ListViewModel = viewModel(factory = viewModelFactory)
     val authViewModel: AuthViewModel = viewModel(factory = viewModelFactory)
     val accountViewModel: AccountViewModel = viewModel(factory = viewModelFactory)
-    val providerSettingsViewModel: ProviderSettingsViewModel = viewModel(factory = viewModelFactory)
+    val hostsSettingsViewModel: HostsSettingsViewModel = viewModel(factory = viewModelFactory)
 
     val snackbarHostState = remember { SnackbarHostState() }
-    val fileInfoUiState by fileInfoViewModel.uiState.collectAsState()
+    val filesUiState by filesViewModel.uiState.collectAsState()
     val uploadUiState by uploadViewModel.uiState.collectAsState()
     val listsUiState by listViewModel.uiState.collectAsState()
     // Values which the effects and conditions of this screen use. A derived state recomposes this screen only when its own
     // value changes, so a progress tick of a transfer doesn't recompose the whole screen (see TransferBarSlot)
     val uploadApiKeyMissing by derivedFrom { uploadUiState.apiKeyMissing }
-    val fileInfoApiKeyMissing by derivedFrom { fileInfoUiState.apiKeyMissingError }
-    val userFilesListError by derivedFrom { fileInfoUiState.userFilesListErrorMessage }
-    val fileInfoInitiateDelete by derivedFrom { fileInfoUiState.initiateDeleteFile }
+    val fileInfoApiKeyMissing by derivedFrom { filesUiState.apiKeyMissingError }
+    val userFilesListError by derivedFrom { filesUiState.userFilesListErrorMessage }
+    val fileInfoInitiateDelete by derivedFrom { filesUiState.initiateDeleteFile }
     val listOpened by derivedFrom { listsUiState.openedList != null }
 
     // Ask for the notification permission (Android 13+) the first time a transfer runs. Transfers work without it,
@@ -258,11 +258,11 @@ fun MaterialdrainScreen() {
         }
     }
     LaunchedEffect(currentTab?.id) { currentTab?.let { appContainer.appSettings.lastTabId = it.id } }
-    // The details take away what the tab they're opened from does (see FileInfoViewModel.setTabLimits): the tab shown, or
+    // The details take away what the tab they're opened from does (see FilesViewModel.setTabLimits): the tab shown, or
     // the one the details were opened from
     val openingTab = currentTab ?: tabOf(previousScreen)?.takeIf { previousScreen in BROWSE_SCREENS }
     LaunchedEffect(openingTab?.config?.disabledCapabilities) {
-        fileInfoViewModel.setTabLimits(openingTab?.config?.disabledCapabilities ?: emptySet())
+        filesViewModel.setTabLimits(openingTab?.config?.disabledCapabilities ?: emptySet())
     }
     // The browser of each Filesystem tab of the active host (one per tab, see FilesystemViewModel.bind). The other screens
     // use the host's first one for picking a folder in it
@@ -287,9 +287,9 @@ fun MaterialdrainScreen() {
     val pageBottomBars = remember { mutableStateMapOf<String, Boolean>() }
     // While items are selected the bar is at the bottom, so the FAB and the snackbars move up over it
     var selectingItems by remember { mutableStateOf(false) }
-    // The song player over the whole app (see AudioPlayerView), and the height of the miniplayer which opens it too
-    val audioPlayerSheet = rememberAudioPlayerSheetState()
-    val openAudioPlayer = remember(audioPlayerSheet) { { audioPlayerSheet.open() } }
+    // The song player over the whole app (see SongPlayerSheet), and the height of the miniplayer which opens it too
+    val songPlayerSheet = rememberSongPlayerSheetState()
+    val openSongPlayer = remember(songPlayerSheet) { { songPlayerSheet.open() } }
     // Whether the song card of a file's details is on the screen, which the miniplayer of the same song stays away for
     var songCardShown by remember { mutableStateOf(false) }
     val onSongCardShown = remember { { shown: Boolean -> songCardShown = shown } }
@@ -348,7 +348,7 @@ fun MaterialdrainScreen() {
         ?.let { filesystemViewModelFor(activeHostId, it, transferOwner, viewModelFactory) }
     val browseArchive: ((OpenArchive) -> Unit)? = archiveTab?.let { tab ->
         { archive ->
-            fileInfoViewModel.keepDetails("$activeHostId:${tab.id}", archive.ref)
+            filesViewModel.keepDetails("$activeHostId:${tab.id}", archive.ref)
             leavingArchive = null
             if (archiveFilesystem != null) archiveFilesystem.openArchive(archive.ref)
             else openArchives["$activeHostId:${tab.id}"] = archive
@@ -358,7 +358,7 @@ fun MaterialdrainScreen() {
     }
     // Back from the top of an archive to the details it was opened from, in the tab [tabKey]
     val backToArchiveDetails = { tabKey: String ->
-        fileInfoViewModel.showKeptDetails(tabKey)
+        filesViewModel.showKeptDetails(tabKey)
         navigateTo(Screen.FileDetail)
         goingBack = true
     }
@@ -371,7 +371,7 @@ fun MaterialdrainScreen() {
         if (id == PIXELDRAIN_PROVIDER_ID) {
             settingsCategoryId = ACCOUNT_CATEGORY_ID
         } else {
-            id?.let { providerSettingsViewModel.focusHost(it) }
+            id?.let { hostsSettingsViewModel.focusHost(it) }
             settingsCategoryId = HOSTS_CATEGORY_ID
         }
         navigateTo(Screen.Settings)
@@ -390,7 +390,7 @@ fun MaterialdrainScreen() {
         }
         val change = appContainer.providerConfigStore.changes.value
         snapshotFlow { activeHostId == place.hostId && configChanges >= change }.first { it }
-        fileInfoViewModel.uiState.first { it.hostChange >= change }
+        filesViewModel.uiState.first { it.hostChange >= change }
         listViewModel.uiState.first { it.hostChange >= change }
         openingHit = null
         val node = hit.node
@@ -403,8 +403,8 @@ fun MaterialdrainScreen() {
         }
         selectTab(place.tab)
         if (!node.isDirectory) {
-            fileInfoViewModel.setNeighbours(emptyList(), byNode = false)
-            if (place.tab.screen == Screen.Filesystem) fileInfoViewModel.setFileInfoFromNode(node) else fileInfoViewModel.fetchFileInfo(node.key)
+            filesViewModel.setNeighbours(emptyList(), byNode = false)
+            if (place.tab.screen == Screen.Filesystem) filesViewModel.setFileInfoFromNode(node) else filesViewModel.fetchFileInfo(node.key)
             navigateTo(Screen.FileDetail)
         }
     }
@@ -425,7 +425,7 @@ fun MaterialdrainScreen() {
     )
     // The details page reopens the file it showed; when that file can't be found, the Files screen is shown instead
     LaunchedEffect(Unit) {
-        if (currentScreen == Screen.FileDetail && !fileInfoViewModel.restoreOpenedFile()) navigateTo(Screen.Files)
+        if (currentScreen == Screen.FileDetail && !filesViewModel.restoreOpenedFile()) navigateTo(Screen.Files)
     }
 
     // Back after a long time away (see AwayReset): the screen "Open on" opens on, or the last tab, at its top, with the
@@ -453,7 +453,7 @@ fun MaterialdrainScreen() {
 
     // Files shared from another app (or picked with the Upload shortcut, see uploadPicker) wait for the screen they go
     // into, whichever the user goes to: a bar at the bottom of the browse screens uploads them there, into the folder
-    // that's open or as new files of the host (see SharedUploadBar). A host with only an Upload tab, which has no other
+    // that's open or as new files of the host (see DestinationBar). A host with only an Upload tab, which has no other
     // place for them, takes them there as picked files. Nothing uploads before the button is pressed, nor while the app
     // is locked, which covers the screens
     val pendingShares by appContainer.pendingShares.collectAsState()
@@ -502,8 +502,8 @@ fun MaterialdrainScreen() {
             }
             is PendingOpen.PixeldrainFile -> {
                 appContainer.providerConfigStore.setActive(PIXELDRAIN_PROVIDER_ID)
-                fileInfoViewModel.setNeighbours(emptyList(), byNode = false)
-                fileInfoViewModel.fetchFileInfo(open.id)
+                filesViewModel.setNeighbours(emptyList(), byNode = false)
+                filesViewModel.fetchFileInfo(open.id)
                 navigateTo(Screen.FileDetail)
             }
             is PendingOpen.PixeldrainList -> {
@@ -558,12 +558,12 @@ fun MaterialdrainScreen() {
         // The next visit of the settings starts at the list of categories
         if (currentScreen != Screen.Settings) settingsCategoryId = null
         if (currentScreen != Screen.FileDetail) {
-            fileInfoViewModel.clearUserFilesError()
-            fileInfoViewModel.clearApiKeyMissingError()
+            filesViewModel.clearUserFilesError()
+            filesViewModel.clearApiKeyMissingError()
             // Once the details have slid out: until then they still show the file, instead of "File details not
             // available" with its previews gone. Going back into the details before that cancels it
             delay(PAGE_TRANSITION_MS.toLong())
-            fileInfoViewModel.clearFileInfoDisplay()
+            filesViewModel.clearFileInfoDisplay()
         }
     }
 
@@ -589,7 +589,7 @@ fun MaterialdrainScreen() {
         uploadViewModel.uiState.map { it.isLoading }.distinctUntilChanged().drop(1).collect { loading ->
             val state = uploadViewModel.uiState.value
             if (!loading && (state.queuedItems.any { it.status == UploadItemStatus.DONE } || state.uploadResult?.success == true)) {
-                fileInfoViewModel.fetchUserFiles()
+                filesViewModel.fetchUserFiles()
                 appContainer.globalSearch.forget(appContainer.providerConfigStore.activeProviderId.value)
             }
         }
@@ -623,8 +623,8 @@ fun MaterialdrainScreen() {
         }
     }
     // The file whose details are open was deleted: there's nothing left to show, so back to where it was opened from
-    LaunchedEffect(fileInfoViewModel) {
-        fileInfoViewModel.fileDeleted.collect {
+    LaunchedEffect(filesViewModel) {
+        filesViewModel.fileDeleted.collect {
             if (currentScreen == Screen.FileDetail) {
                 navigateTo(previousScreen)
             }
@@ -635,7 +635,7 @@ fun MaterialdrainScreen() {
         !userFilesListError.isNullOrBlank() &&
         dialog == null && !fileInfoInitiateDelete) {
         LaunchedEffect(true, currentScreen, userFilesListError) {
-            val message = fileInfoUiState.userFilesListErrorMessage
+            val message = filesUiState.userFilesListErrorMessage
             if (message != null && message.contains("API Key", ignoreCase = true)) {
                 dialog = AppDialog.FilesApiKeyRequired(onDetails = currentScreen == Screen.FileDetail, message = message)
             }
@@ -711,8 +711,8 @@ fun MaterialdrainScreen() {
         LocalDataSaver provides dataSaverState,
         // Menus open above the bottom bar or the tab strip (see MenuFloor)
         LocalMenuFloor provides remember { MenuFloor() },
-        // The song card's badge opens the song player (see AudioPlayerView)
-        LocalOpenAudioPlayer provides openAudioPlayer.takeIf { playerSettings.backgroundAudio },
+        // The song card's badge opens the song player (see SongPlayerSheet)
+        LocalOpenSongPlayer provides openSongPlayer.takeIf { playerSettings.backgroundAudio },
         LocalSongCardShown provides onSongCardShown.takeIf { playerSettings.backgroundAudio },
         LocalAppHaptics provides appHaptics
     ) {
@@ -735,7 +735,7 @@ fun MaterialdrainScreen() {
                     AppTopBar(
                         currentScreen = currentScreen,
                         title = when (currentScreen) {
-                            // The name is under the preview (see FileInfoDetailsCard), not up here as well
+                            // The name is under the preview (see FileDetailsScreen), not up here as well
                             Screen.FileDetail -> ""
                             Screen.Settings -> settingsCategory(settingsCategoryId)?.title ?: Screen.Settings.title
                             else -> screenTitle(currentScreen)
@@ -785,7 +785,7 @@ fun MaterialdrainScreen() {
                         )
                         } }
                     )
-                    TransferBarSlot(currentScreen, uploadViewModel, filesystemViewModel, fileInfoViewModel)
+                    TransferBarSlot(currentScreen, uploadViewModel, filesystemViewModel, filesViewModel)
                 }
             },
             bottomBar = {
@@ -801,10 +801,10 @@ fun MaterialdrainScreen() {
                         song = backgroundSong,
                         visible = !selectingItems,
                         hiddenSongId = if (currentScreen == Screen.FileDetail && songCardShown) {
-                            fileInfoUiState.fileInfo?.let { fileInfoViewModel.rawUrlFor(it) }
+                            filesUiState.fileInfo?.let { filesViewModel.rawUrlFor(it) }
                         } else null,
                         aboveSystemBar = !navigationBarShown,
-                        sheet = audioPlayerSheet,
+                        sheet = songPlayerSheet,
                         modifier = Modifier.onSizeChanged { miniPlayerHeightDp = with(localDensity) { it.height.toDp() } }
                     )
                 }
@@ -940,7 +940,7 @@ fun MaterialdrainScreen() {
                                     else -> BrowserMode.FILESYSTEM
                                 },
                                 filesystemViewModel = tabFilesystem,
-                                fileInfoViewModel = fileInfoViewModel,
+                                filesViewModel = filesViewModel,
                                 listViewModel = listViewModel,
                                 appSettings = appContainer.appSettings,
                                 disabledCapabilities = targetTab?.config?.disabledCapabilities ?: emptySet(),
@@ -968,13 +968,13 @@ fun MaterialdrainScreen() {
                                 ) { uris -> uploadViewModel.uploadNow(uris, context) } else null,
                                 onBottomBarChange = { pageBottomBars[shown.key] = it },
                                 onBrowseArchive = { archive ->
-                                    fileInfoViewModel.dropKeptDetails("${shown.hostId}:${targetTab?.id}")
+                                    filesViewModel.dropKeptDetails("${shown.hostId}:${targetTab?.id}")
                                     if (targetScreen == Screen.Filesystem) tabFilesystem.openArchive(archive.ref)
                                     else openArchives["${shown.hostId}:${targetTab?.id}"] = archive
                                 },
                                 onLeaveArchive = { archive ->
                                     val tabKey = "${shown.hostId}:${targetTab?.id}"
-                                    if (!fileInfoViewModel.hasKeptDetails(tabKey, archive)) null else {
+                                    if (!filesViewModel.hasKeptDetails(tabKey, archive)) null else {
                                         {
                                             backToArchiveDetails(tabKey)
                                             leavingArchive = tabFilesystem
@@ -995,7 +995,7 @@ fun MaterialdrainScreen() {
                                             }
                                         },
                                         onBack = {
-                                            if (fileInfoViewModel.hasKeptDetails(tabKey, openArchive.ref)) backToArchiveDetails(tabKey)
+                                            if (filesViewModel.hasKeptDetails(tabKey, openArchive.ref)) backToArchiveDetails(tabKey)
                                             close()
                                         }
                                     )
@@ -1013,13 +1013,13 @@ fun MaterialdrainScreen() {
                             modifier = Modifier
                                 .fillMaxSize()
                                 .sidewaysSwipe(swipeFiles && shown == shownNow) { toNext ->
-                                    if (fileSwipeJob?.isActive != true && fileInfoViewModel.hasNeighbour(toNext)) {
+                                    if (fileSwipeJob?.isActive != true && filesViewModel.hasNeighbour(toNext)) {
                                         fileSwipeJob = coroutineScope.launch {
                                             // The page of this file stays as a picture while the next one is drawn
                                             // behind it (shown at once from the list's entry, see openNeighbour), then
                                             // the two cross as the screens do
                                             fileSwap.capture(detailsLayer, forward = toNext, reduceMotion = reduceMotion)
-                                            fileInfoViewModel.openNeighbour(toNext)
+                                            filesViewModel.openNeighbour(toNext)
                                             withFrameNanos { }
                                             fileSwap.run()
                                         }
@@ -1036,10 +1036,10 @@ fun MaterialdrainScreen() {
                         ) {
                             with(fileSwap) { OutgoingPage() }
                             Box(modifier = with(fileSwap) { Modifier.fillMaxSize().page(detailsLayer) }) {
-                                fileInfoUiState.fileInfo?.let { info ->
-                                    FileInfoDetailsCard(
+                                filesUiState.fileInfo?.let { info ->
+                                    FileDetailsScreen(
                                         fileInfo = info,
-                                        fileInfoViewModel = fileInfoViewModel,
+                                        filesViewModel = filesViewModel,
                                         context = LocalContext.current,
                                         snackbarHostState = snackbarHostState,
                                         swipeBetweenFiles = swipeFiles,
@@ -1047,10 +1047,10 @@ fun MaterialdrainScreen() {
                                     )
                                 } ?: run {
                                     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                                        if (fileInfoUiState.isLoadingFileInfo) {
+                                        if (filesUiState.isLoadingFileInfo) {
                                             CircularProgressIndicator()
                                         } else {
-                                            val errorMessage = fileInfoUiState.fileInfoErrorMessage ?: stringResource(R.string.app_file_details_not_available)
+                                            val errorMessage = filesUiState.fileInfoErrorMessage ?: stringResource(R.string.app_file_details_not_available)
                                             Text(
                                                 text = errorMessage,
                                                 modifier = Modifier.padding(16.dp),
@@ -1069,7 +1069,7 @@ fun MaterialdrainScreen() {
                             onApiKeyInputChange = { apiKeyInput = it },
                             authViewModel = authViewModel,
                             accountViewModel = accountViewModel,
-                            providerSettingsViewModel = providerSettingsViewModel,
+                            hostsSettingsViewModel = hostsSettingsViewModel,
                             fabHeight = fabHeightDp,
                             isFabVisible = isFabVisible,
                             onNavigateBack = { navigateTo(previousScreen) }
@@ -1081,7 +1081,7 @@ fun MaterialdrainScreen() {
         }
         }
         // Over everything of the app
-        AudioPlayerView(audioPlayerSheet, backgroundSong, compact = playerSettings.compactPlayer)
+        SongPlayerSheet(songPlayerSheet, backgroundSong, compact = playerSettings.compactPlayer)
         }
 
         AppDialogs(
@@ -1093,7 +1093,7 @@ fun MaterialdrainScreen() {
             },
             confirmDelete = fileInfoInitiateDelete,
             uploadViewModel = uploadViewModel,
-            fileInfoViewModel = fileInfoViewModel
+            filesViewModel = filesViewModel
         )
 
         // A newer version, found on opening or by "Check for updates" (see AppUpdates)

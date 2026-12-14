@@ -3,12 +3,12 @@ package tools.senko.materialdrain
 import android.app.Application
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
-import tools.senko.materialdrain.files.FileInfoViewModel
+import tools.senko.materialdrain.files.FilesViewModel
 import tools.senko.materialdrain.filesystem.FilesystemViewModel
 import tools.senko.materialdrain.lists.ListViewModel
 import tools.senko.materialdrain.settings.ui.AccountViewModel
 import tools.senko.materialdrain.settings.ui.AuthViewModel
-import tools.senko.materialdrain.settings.ui.ProviderSettingsViewModel
+import tools.senko.materialdrain.settings.ui.HostsSettingsViewModel
 import tools.senko.materialdrain.upload.UploadViewModel
 
 class ViewModelFactory(
@@ -21,8 +21,8 @@ class ViewModelFactory(
         if (modelClass.isAssignableFrom(UploadViewModel::class.java)) {
             return UploadViewModel(application, container.providerRegistry, container.providerConfigStore, container.sessionManager, container.transferRegistry, container.appSettings, container.uiMessages) as T
         }
-        if (modelClass.isAssignableFrom(FileInfoViewModel::class.java)) {
-            return FileInfoViewModel(application, container.providerRegistry, container.providerConfigStore, container.sessionManager, container.downloadManager, container.appSettings, container.uiMessages, container.contentChanges, container.dataSaver) as T
+        if (modelClass.isAssignableFrom(FilesViewModel::class.java)) {
+            return FilesViewModel(application, container.providerRegistry, container.providerConfigStore, container.sessionManager, container.downloadManager, container.appSettings, container.uiMessages, container.contentChanges, container.dataSaver) as T
         }
         if (modelClass.isAssignableFrom(FilesystemViewModel::class.java)) {
             return FilesystemViewModel(application, container.providerRegistry, container.providerConfigStore, container.sessionManager, container.transferRegistry, container.appSettings, container.uiMessages, container.contentChanges) as T
@@ -36,8 +36,8 @@ class ViewModelFactory(
         if (modelClass.isAssignableFrom(AccountViewModel::class.java)) {
             return AccountViewModel(application.resources, container.userApi, container.sessionManager, container.uiMessages) as T
         }
-        if (modelClass.isAssignableFrom(ProviderSettingsViewModel::class.java)) {
-            return ProviderSettingsViewModel(application.resources, container.providerConfigStore, container.providerRegistry, container.providerUpdater) as T
+        if (modelClass.isAssignableFrom(HostsSettingsViewModel::class.java)) {
+            return HostsSettingsViewModel(application.resources, container.providerConfigStore, container.providerRegistry, container.providerUpdater) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class: " + modelClass.name)
     }

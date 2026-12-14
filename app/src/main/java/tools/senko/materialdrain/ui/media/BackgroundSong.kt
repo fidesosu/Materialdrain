@@ -18,7 +18,7 @@ import androidx.media3.common.Timeline
 
 /**
  * What the background player ([PlaybackService]) has, kept up to date from it, for the miniplayer and the song player
- * over the app (see [AudioPlayerView]): the song playing ([metadata], [songId]) and the queue ([queue], of which
+ * over the app (see [SongPlayerSheet]): the song playing ([metadata], [songId]) and the queue ([queue], of which
  * [index] is the one playing).
  */
 @Stable

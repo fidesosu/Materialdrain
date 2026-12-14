@@ -20,7 +20,7 @@ sealed interface FileCopyState {
     data class Failed(val message: String) : FileCopyState
 }
 
-data class FileInfoUiState(
+data class FilesUiState(
     /** The change of the hosts this state is of (see ProviderConfigStore.changes): a new one empties it a moment later. */
     val hostChange: Int = 0,
     // For single file info

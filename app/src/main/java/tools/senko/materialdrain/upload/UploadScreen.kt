@@ -33,7 +33,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import tools.senko.materialdrain.ui.components.DotScrollbar
 import tools.senko.materialdrain.ui.components.InfoRow
-import tools.senko.materialdrain.ui.media.AudioPlayerPreview
+import tools.senko.materialdrain.ui.media.SongDetailsPlayer
 import tools.senko.materialdrain.ui.media.FullScreenMediaPreviewDialog
 import tools.senko.materialdrain.ui.media.InlineImagePreview
 import tools.senko.materialdrain.text.InlineTextPreview
@@ -266,7 +266,7 @@ fun UploadScreenContent(
                             }
 
                             if (file.mimeType?.startsWith("audio/") == true) {
-                                AudioPlayerPreview(
+                                SongDetailsPlayer(
                                     audioUri = file.uri,
                                     apiKey = null,
                                     title = null,

@@ -98,7 +98,7 @@ internal fun rememberBarInset(visible: Boolean): Dp {
 /**
  * A bar floating at the bottom of the page while [visible], in the snackbar's look (see AppSnackbarHost): a card with
  * rounded corners and its colours, kept off the sides and above the system's navigation bar (or the miniplayer). The
- * selection's bar, and the bar of files shared to a Filesystem tab (see SharedUploadBar).
+ * selection's bar, and the bar of files shared to a Filesystem tab (see DestinationBar).
  */
 @Composable
 internal fun FloatingBottomBar(

@@ -85,7 +85,7 @@ import tools.senko.materialdrain.R
 /** "Custom host settings": the list of imported configs, their update state, and importing new ones. */
 @Composable
 fun SettingsEnvironment.ProviderHostsSection() {
-    val viewModel = providerSettingsViewModel
+    val viewModel = hostsSettingsViewModel
     val uiState by viewModel.uiState.collectAsState()
     var importText by rememberSaveable { mutableStateOf("") }
 
@@ -189,7 +189,7 @@ private fun clipboardCode(context: Context, digits: Int): String? {
 }
 
 @Composable
-private fun OtpDialog(prompt: OtpPrompt, busy: Boolean, viewModel: ProviderSettingsViewModel) {
+private fun OtpDialog(prompt: OtpPrompt, busy: Boolean, viewModel: HostsSettingsViewModel) {
     var code by remember(prompt.id) { mutableStateOf("") }
     var lastPasted by remember(prompt.id) { mutableStateOf<String?>(null) }
     val context = LocalContext.current
@@ -248,8 +248,8 @@ private const val FOCUS_SCROLL_DELAY_MS = 400L
 @Composable
 private fun HostCard(
     stored: StoredProvider,
-    uiState: ProviderSettingsUiState,
-    viewModel: ProviderSettingsViewModel,
+    uiState: HostsSettingsUiState,
+    viewModel: HostsSettingsViewModel,
     /** Opened at first: for the previews at the end of the file */
     startExpanded: Boolean = false
 ) {
@@ -532,7 +532,7 @@ private fun CredentialFields(
 }
 
 @Composable
-private fun UpdateApprovalDialog(approval: UpdateApproval, viewModel: ProviderSettingsViewModel) {
+private fun UpdateApprovalDialog(approval: UpdateApproval, viewModel: HostsSettingsViewModel) {
     AlertDialog(
         onDismissRequest = { viewModel.dismissApproval() },
         title = { Text(stringResource(R.string.settings_review_update)) },
@@ -565,7 +565,7 @@ private fun UpdateApprovalDialog(approval: UpdateApproval, viewModel: ProviderSe
 }
 
 @Composable
-private fun EditNoticeDialog(notice: EditNotice, viewModel: ProviderSettingsViewModel) {
+private fun EditNoticeDialog(notice: EditNotice, viewModel: HostsSettingsViewModel) {
     AlertDialog(
         onDismissRequest = { viewModel.dismissEditNotice() },
         title = { Text(stringResource(R.string.settings_this_config_is_edited)) },
@@ -589,7 +589,7 @@ private fun EditNoticeDialog(notice: EditNotice, viewModel: ProviderSettingsView
 @Composable
 private fun HostCardPreview() {
     PreviewTheme {
-        val viewModel = rememberPreviewSettings().providerSettingsViewModel
+        val viewModel = rememberPreviewSettings().hostsSettingsViewModel
         val state by viewModel.uiState.collectAsState()
         Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.verticalScroll(rememberScrollState()).padding(16.dp)) {
             state.providers.forEach { HostCard(it, state, viewModel, startExpanded = true) }
@@ -601,7 +601,7 @@ private fun HostCardPreview() {
 @Composable
 private fun OtpDialogPreview() {
     PreviewTheme {
-        OtpDialog(OtpPrompt("nas", "Home NAS", digits = 6, error = "That code didn't work. Try the next one.", rejectedCode = "123456"), busy = false, viewModel = rememberPreviewSettings().providerSettingsViewModel)
+        OtpDialog(OtpPrompt("nas", "Home NAS", digits = 6, error = "That code didn't work. Try the next one.", rejectedCode = "123456"), busy = false, viewModel = rememberPreviewSettings().hostsSettingsViewModel)
     }
 }
 
@@ -622,7 +622,7 @@ private fun UpdateApprovalDialogPreview() {
                 ),
                 discardsEdits = true
             ),
-            viewModel = rememberPreviewSettings().providerSettingsViewModel
+            viewModel = rememberPreviewSettings().hostsSettingsViewModel
         )
     }
 }
@@ -631,6 +631,6 @@ private fun UpdateApprovalDialogPreview() {
 @Composable
 private fun EditNoticeDialogPreview() {
     PreviewTheme {
-        EditNoticeDialog(EditNotice("nas", "Home NAS", "example.com", autoUpdateTurnedOff = true), viewModel = rememberPreviewSettings().providerSettingsViewModel)
+        EditNoticeDialog(EditNotice("nas", "Home NAS", "example.com", autoUpdateTurnedOff = true), viewModel = rememberPreviewSettings().hostsSettingsViewModel)
     }
 }

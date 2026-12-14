@@ -73,13 +73,13 @@ import androidx.compose.ui.res.stringResource
 import tools.senko.materialdrain.R
 
 /**
- * Opens the song player over the whole app (see [AudioPlayerView]), for the song card of a file's details; null where
+ * Opens the song player over the whole app (see [SongPlayerSheet]), for the song card of a file's details; null where
  * there's none to open (a preview, the upload screen, songs not playing in the background).
  */
-val LocalOpenAudioPlayer = staticCompositionLocalOf<(() -> Unit)?> { null }
+val LocalOpenSongPlayer = staticCompositionLocalOf<(() -> Unit)?> { null }
 
 /**
- * Told whether the song card of a file's details is on the screen, at least half of it (see AudioPlayerPreview): the
+ * Told whether the song card of a file's details is on the screen, at least half of it (see SongDetailsPlayer): the
  * miniplayer stays away while its song's card is there, and comes in once that's scrolled away. Null where nothing
  * listens (a preview, the upload screen).
  */
@@ -98,7 +98,7 @@ private val CloseSwipeVelocity = 600.dp
 internal const val COMPACT_SCRIM_ALPHA = 0.32f
 
 /**
- * Where the song player over the whole app is (see [AudioPlayerView]): [progress] goes from 0 (closed: under the bottom
+ * Where the song player over the whole app is (see [SongPlayerSheet]): [progress] goes from 0 (closed: under the bottom
  * of the screen, or, compact, the miniplayer itself) to 1 (open). The miniplayer's swipe up moves it with the finger
  * ([dragTo], then [settle]), a tap opens it at once ([open]).
  *
@@ -106,7 +106,7 @@ internal const val COMPACT_SCRIM_ALPHA = 0.32f
  * card) to 1 (the whole screen), pulled up on it ([dragExpand], then [settleExpand]); [collapse] takes it back.
  */
 @Stable
-class AudioPlayerSheetState internal constructor(
+class SongPlayerSheetState internal constructor(
     private val scope: CoroutineScope,
     initiallyOpen: Boolean,
     initiallyExpanded: Boolean = false
@@ -121,7 +121,7 @@ class AudioPlayerSheetState internal constructor(
 
     /**
      * How far the finger moves it from closed to open: the screen's height, or the compact player's growth from the
-     * miniplayer (set by [AudioPlayerView]). Only the drags read it, so it's no state.
+     * miniplayer (set by [SongPlayerSheet]). Only the drags read it, so it's no state.
      */
     internal var travelPx = 0f
 
@@ -134,7 +134,7 @@ class AudioPlayerSheetState internal constructor(
      */
     internal val miniParts = HashMap<MorphPart, LayoutCoordinates>()
 
-    /** The "reduce motion" setting: short fades instead of the slide (set by [AudioPlayerView]). */
+    /** The "reduce motion" setting: short fades instead of the slide (set by [SongPlayerSheet]). */
     internal var reduceMotion = false
 
     /** Whether any of it is on the screen. */
@@ -225,14 +225,14 @@ class AudioPlayerSheetState internal constructor(
  * compact player grown into the whole screen, if it was).
  */
 @Composable
-fun rememberAudioPlayerSheetState(): AudioPlayerSheetState {
+fun rememberSongPlayerSheetState(): SongPlayerSheetState {
     val scope = rememberCoroutineScope()
     return rememberSaveable(
-        saver = Saver<AudioPlayerSheetState, List<Boolean>>(
+        saver = Saver<SongPlayerSheetState, List<Boolean>>(
             save = { listOf(it.progress.targetValue >= 1f, it.expansion.targetValue >= 1f) },
-            restore = { AudioPlayerSheetState(scope, initiallyOpen = it[0], initiallyExpanded = it[1]) }
+            restore = { SongPlayerSheetState(scope, initiallyOpen = it[0], initiallyExpanded = it[1]) }
         )
-    ) { AudioPlayerSheetState(scope, initiallyOpen = false) }
+    ) { SongPlayerSheetState(scope, initiallyOpen = false) }
 }
 
 /**
@@ -246,7 +246,7 @@ fun rememberAudioPlayerSheetState(): AudioPlayerSheetState {
  * card). Either follows the finger from the miniplayer.
  */
 @Composable
-fun AudioPlayerView(sheet: AudioPlayerSheetState, song: BackgroundSong?, compact: Boolean) {
+fun SongPlayerSheet(sheet: SongPlayerSheetState, song: BackgroundSong?, compact: Boolean) {
     val reduceMotion = LocalReduceMotion.current
     SideEffect { sheet.reduceMotion = reduceMotion }
     // Nothing left to show once the song is closed

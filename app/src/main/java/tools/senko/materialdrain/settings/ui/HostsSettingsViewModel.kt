@@ -45,7 +45,7 @@ data class EditNotice(val id: String, val hostName: String, val updateHost: Stri
 /** The host asked for a two-factor code during sign-in. [rejectedCode] isn't pasted from the clipboard again. */
 data class OtpPrompt(val id: String, val hostName: String, val digits: Int, val error: String? = null, val rejectedCode: String? = null)
 
-data class ProviderSettingsUiState(
+data class HostsSettingsUiState(
     val providers: List<StoredProvider> = emptyList(),
     val activeProviderId: String = PIXELDRAIN_PROVIDER_ID,
     val validation: Map<String, ProviderValidationResult> = emptyMap(),
@@ -71,7 +71,7 @@ data class ProviderSettingsUiState(
 )
 
 /** Backs the "Custom host settings" section of the Advanced settings tab. */
-class ProviderSettingsViewModel(
+class HostsSettingsViewModel(
     /** The app's texts (its messages) */
     private val resources: Resources,
     private val configStore: ProviderConfigStore,
@@ -79,8 +79,8 @@ class ProviderSettingsViewModel(
     private val updater: ProviderUpdater
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(ProviderSettingsUiState())
-    val uiState: StateFlow<ProviderSettingsUiState> = _uiState.asStateFlow()
+    private val _uiState = MutableStateFlow(HostsSettingsUiState())
+    val uiState: StateFlow<HostsSettingsUiState> = _uiState.asStateFlow()
 
     init {
         viewModelScope.launch {

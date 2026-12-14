@@ -239,7 +239,7 @@ class PlayerUiState(val player: Player) {
 
 /**
  * [player]'s state as the controls show it. Where the song is isn't announced by the player, so it's asked for five
- * times a second while [polling]: not while what shows it is hidden (the compact player kept ready, see AudioPlayerView).
+ * times a second while [polling]: not while what shows it is hidden (the compact player kept ready, see SongPlayerSheet).
  */
 @Composable
 fun rememberPlayerUiState(player: Player, polling: Boolean = true): PlayerUiState {

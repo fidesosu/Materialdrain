@@ -10,7 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import tools.senko.materialdrain.download.DownloadStyle
-import tools.senko.materialdrain.files.FileInfoViewModel
+import tools.senko.materialdrain.files.FilesViewModel
 import tools.senko.materialdrain.ui.components.ConfirmDialog
 import tools.senko.materialdrain.util.formatSize
 import tools.senko.materialdrain.settings.SEARCH_INDEX_DELETE_WARNING
@@ -59,7 +59,7 @@ internal fun AppDialogs(
     onOpenAccountSettings: () -> Unit,
     confirmDelete: Boolean,
     uploadViewModel: UploadViewModel,
-    fileInfoViewModel: FileInfoViewModel
+    filesViewModel: FilesViewModel
 ) {
     // The app's texts, for those its callbacks show
     val res = LocalResources.current
@@ -70,8 +70,8 @@ internal fun AppDialogs(
                 is AppDialog.UploadFailed, is AppDialog.UploadError -> uploadViewModel.clearUploadResult()
                 AppDialog.UploadApiKeyRequired -> uploadViewModel.clearApiKeyError()
                 is AppDialog.FilesApiKeyRequired -> {
-                    fileInfoViewModel.clearUserFilesError()
-                    fileInfoViewModel.clearApiKeyMissingError()
+                    filesViewModel.clearUserFilesError()
+                    filesViewModel.clearApiKeyMissingError()
                 }
             }
             if (confirmed && shown.opensAccountSettings) onOpenAccountSettings()
@@ -85,7 +85,7 @@ internal fun AppDialogs(
     }
 
     // Read here, so its changes don't redraw the screen behind
-    val downloadConfirmation by fileInfoViewModel.downloadConfirmation.collectAsState()
+    val downloadConfirmation by filesViewModel.downloadConfirmation.collectAsState()
     downloadConfirmation?.let { download ->
         val size = download.totalBytes?.let { ", ${formatSize(it)}" }.orEmpty()
         ConfirmDialog(
@@ -95,32 +95,32 @@ internal fun AppDialogs(
                 DownloadStyle.ZIP -> stringResource(R.string.app_saved_as_one_zip)
             },
             confirmLabel = stringResource(R.string.browser_download),
-            onConfirm = { fileInfoViewModel.confirmDownload() },
-            onDismiss = { fileInfoViewModel.dismissDownloadConfirmation() }
+            onConfirm = { filesViewModel.confirmDownload() },
+            onDismiss = { filesViewModel.dismissDownloadConfirmation() }
         )
     }
 
     if (confirmDelete) {
         AlertDialog(
-            onDismissRequest = { fileInfoViewModel.cancelDeleteFile() },
+            onDismissRequest = { filesViewModel.cancelDeleteFile() },
             title = { Text(stringResource(R.string.app_confirm_deletion)) },
             text = {
                 // Read here, so the details' other changes don't redraw the screen behind the dialog
-                val fileInfoUiState by fileInfoViewModel.uiState.collectAsState()
-                val isSearchIndex = fileInfoUiState.nodeToDelete?.isSearchIndex() == true
+                val filesUiState by filesViewModel.uiState.collectAsState()
+                val isSearchIndex = filesUiState.nodeToDelete?.isSearchIndex() == true
                 Text(
                     if (isSearchIndex) res.getString(SEARCH_INDEX_DELETE_WARNING)
-                    else res.getString(R.string.app_delete_this_can_t_be, fileInfoUiState.nodeToDelete?.name ?: fileInfoUiState.fileIdToDelete)
+                    else res.getString(R.string.app_delete_this_can_t_be, filesUiState.nodeToDelete?.name ?: filesUiState.fileIdToDelete)
                 )
             },
             confirmButton = {
                 Button(
-                    onClick = { fileInfoViewModel.confirmDeleteFile() },
+                    onClick = { filesViewModel.confirmDeleteFile() },
                     colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
                 ) { Text(stringResource(R.string.browser_delete)) }
             },
             dismissButton = {
-                Button(onClick = { fileInfoViewModel.cancelDeleteFile() }) { Text(stringResource(R.string.browser_cancel)) }
+                Button(onClick = { filesViewModel.cancelDeleteFile() }) { Text(stringResource(R.string.browser_cancel)) }
             }
         )
     }

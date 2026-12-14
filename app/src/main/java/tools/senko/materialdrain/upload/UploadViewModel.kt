@@ -497,7 +497,7 @@ class UploadViewModel(
 
     /**
      * Uploads [uris] right away as new files of the host: the Files screen's Upload (in its ⋮ menu), and files shared to
-     * the app sent there (see SharedUploadBar). Read and queued as picked files are, then sent as [upload] sends them;
+     * the app sent there (see DestinationBar). Read and queued as picked files are, then sent as [upload] sends them;
      * how it went is told on the snackbar rather than on the Upload screen, which isn't there. Not while an upload runs.
      */
     fun uploadNow(uris: List<Uri>, context: Context) {

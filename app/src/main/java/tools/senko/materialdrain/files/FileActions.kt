@@ -196,7 +196,7 @@ sealed class FileActionRequest(val files: List<StorageNode>) {
 @Composable
 fun FileActionDialogs(
     request: FileActionRequest?,
-    fileInfoViewModel: FileInfoViewModel,
+    filesViewModel: FilesViewModel,
     filesystemViewModel: FilesystemViewModel,
     onDismiss: () -> Unit,
     onStarted: () -> Unit,
@@ -206,15 +206,15 @@ fun FileActionDialogs(
     FileActionDialogs(
         request = request,
         handlers = FileActionHandlers(
-            deleteFiles = fileInfoViewModel::deleteFiles,
+            deleteFiles = filesViewModel::deleteFiles,
             folderRootPath = filesystemViewModel.browseRootPath,
             folderRootName = filesystemViewModel.browseRootName,
             listSubdirectories = filesystemViewModel::listSubdirectories,
-            addToFilesystem = fileInfoViewModel::addFilesToFilesystem,
-            createList = fileInfoViewModel::createListFromFiles,
-            loadLists = fileInfoViewModel::loadEditableLists,
-            addToList = fileInfoViewModel::addFilesToList,
-            removeFromList = fileInfoViewModel::removeFilesFromList
+            addToFilesystem = filesViewModel::addFilesToFilesystem,
+            createList = filesViewModel::createListFromFiles,
+            loadLists = filesViewModel::loadEditableLists,
+            addToList = filesViewModel::addFilesToList,
+            removeFromList = filesViewModel::removeFilesFromList
         ),
         onDismiss = onDismiss,
         onStarted = onStarted,

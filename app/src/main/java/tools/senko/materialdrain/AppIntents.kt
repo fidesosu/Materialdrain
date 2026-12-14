@@ -34,7 +34,7 @@ sealed interface PendingOpen {
 
 /**
  * [text] shared from another app (see PendingOpen.Text), as a text file to upload: written to the cache, to wait for its
- * place as shared files do (see SharedUploadBar). The ones of shares over a day old go then, long uploaded or dropped.
+ * place as shared files do (see DestinationBar). The ones of shares over a day old go then, long uploaded or dropped.
  */
 fun sharedTextFile(context: Context, text: String): Uri = textUploadFile(context, text)
 

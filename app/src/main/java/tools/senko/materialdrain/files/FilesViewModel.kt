@@ -113,7 +113,7 @@ private const val MAX_AUTO_LOAD_BYTES = 16L * 1024 * 1024
  * for whichever provider is active. Every action goes through the provider's operations; the API key is only
  * checked for the built-in Pixeldrain, which is the one host that needs it for the UI.
  */
-class FileInfoViewModel(
+class FilesViewModel(
     private val application: Application,
     private val registry: ProviderRegistry,
     private val configStore: ProviderConfigStore,
@@ -128,8 +128,8 @@ class FileInfoViewModel(
     /** Said when Pixeldrain needs a login or an API key and has neither. */
     private val apiKeyMissing: String get() = application.getString(R.string.browser_log_in_or_add_an)
 
-    private val _uiState = MutableStateFlow(FileInfoUiState(hostChange = configStore.changes.value))
-    val uiState: StateFlow<FileInfoUiState> = _uiState.asStateFlow()
+    private val _uiState = MutableStateFlow(FilesUiState(hostChange = configStore.changes.value))
+    val uiState: StateFlow<FilesUiState> = _uiState.asStateFlow()
 
     // What's loading for the file details. Each is cancelled when another file is opened: a slow answer for the file
     // opened before would otherwise land on the details of the one opened after it
@@ -565,7 +565,7 @@ class FileInfoViewModel(
 
     /**
      * The songs of the list [node] was opened from, in its order, to go on with after it when it's played in the
-     * background (see AudioPlayerPreview); null when it wasn't opened from a list.
+     * background (see SongDetailsPlayer); null when it wasn't opened from a list.
      */
     fun songQueueFor(node: StorageNode): SongQueue? {
         val songs = neighbours.filter { it.previewMimeType()?.startsWith("audio/") == true }

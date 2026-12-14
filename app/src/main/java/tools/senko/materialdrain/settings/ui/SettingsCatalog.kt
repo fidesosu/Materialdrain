@@ -82,7 +82,7 @@ private fun buildSettingsCatalog(resources: Resources): List<SettingsCategory> =
         icon = Icons.Filled.Dns,
         tone = CategoryTone.TERTIARY,
         status = {
-            val count = providerSettingsViewModel.uiState.collectAsState().value.providers.size
+            val count = hostsSettingsViewModel.uiState.collectAsState().value.providers.size
             if (count == 0) null else if (count == 1) "1 host" else "$count hosts"
         },
         items = listOf(SettingsItem.Custom { ProviderHostsSection() })

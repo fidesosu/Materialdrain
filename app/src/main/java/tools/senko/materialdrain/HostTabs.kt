@@ -49,7 +49,7 @@ internal fun hostTabsOf(registry: ProviderRegistry, configStore: ProviderConfigS
         if (ProviderCapability.BROWSE in capabilities) add(Tab(Screen.Filesystem))
     }
     // The Upload tab only on a host with nowhere else to upload to: the Files and Filesystem screens upload from their
-    // ⋮ menu, and take shared files (see SharedUploadBar)
+    // ⋮ menu, and take shared files (see DestinationBar)
     val uploadsElsewhere = tabs.any { it.screen == Screen.Files || it.screen == Screen.Filesystem }
     return HostTabs(tabs.filter { it.screen != Screen.Upload || !uploadsElsewhere }, config)
 }

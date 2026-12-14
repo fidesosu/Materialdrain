@@ -17,7 +17,7 @@ class SettingsEnvironment(
     val accountViewModel: AccountViewModel,
     val apiKeyInput: String,
     val onApiKeyInputChange: (String) -> Unit,
-    val providerSettingsViewModel: ProviderSettingsViewModel
+    val hostsSettingsViewModel: HostsSettingsViewModel
 )
 
 /**

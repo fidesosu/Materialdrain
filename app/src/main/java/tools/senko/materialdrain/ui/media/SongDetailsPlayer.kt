@@ -76,7 +76,7 @@ import tools.senko.materialdrain.R
  * @param durationHintMillis the duration when it is known beforehand, it is shown until the player knows it
  */
 @Composable
-fun AudioPlayerPreview(
+fun SongDetailsPlayer(
     audioUri: Uri,
     apiKey: String?,
     title: String?,
@@ -93,7 +93,7 @@ fun AudioPlayerPreview(
     queue: SongQueue? = null
 ) {
     SongPlayerHost(audioUri, apiKey, title, artist, album, albumArtSource, queue) { texts, player, isThisSong, start ->
-        AudioPlayerCard(
+        SongCard(
             player, isThisSong, start, texts.title, texts.artist, texts.album, albumArtSource, durationHintMillis, apiKey,
             modifier, outerPadding, onLoadArt
         )
@@ -101,13 +101,13 @@ fun AudioPlayerPreview(
 }
 
 /**
- * A song over the whole screen, as the player over the app shows the song playing (see AudioPlayerView): the big cover,
+ * A song over the whole screen, as the player over the app shows the song playing (see SongPlayerSheet): the big cover,
  * what it is, the seek bar and the controls, under a bar with [onBack]. For the fullscreen view of a file's details, so a
- * song swiped to there is a player, not the details' card. It plays the way [AudioPlayerPreview] does (in the background
+ * song swiped to there is a player, not the details' card. It plays the way [SongDetailsPlayer] does (in the background
  * or on its own), and loads nothing until play is pressed.
  */
 @Composable
-fun AudioPlayerFullscreen(
+fun SongDetailsFullscreen(
     audioUri: Uri,
     apiKey: String?,
     title: String?,
@@ -117,7 +117,7 @@ fun AudioPlayerFullscreen(
     queue: SongQueue? = null
 ) {
     SongPlayerHost(audioUri, apiKey, title, artist = null, album = null, albumArtSource, queue) { texts, player, isThisSong, start ->
-        AudioPlayerFullContent(player, isThisSong, start, texts, albumArtSource, onBack, modifier)
+        SongFullscreenContent(player, isThisSong, start, texts, albumArtSource, onBack, modifier)
     }
 }
 
@@ -242,12 +242,12 @@ private class DetailsSong(
 }
 
 /**
- * The card of [AudioPlayerPreview], showing [player] (null while the background player is connecting). When it isn't
+ * The card of [SongDetailsPlayer], showing [player] (null while the background player is connecting). When it isn't
  * [isThisSong] (the background player has another one), it shows the song at the start, and play, a skip or a seek start
  * it with [startThisSong] (from where it's asked to).
  */
 @Composable
-private fun AudioPlayerCard(
+private fun SongCard(
     player: Player?,
     isThisSong: Boolean,
     startThisSong: ((Long) -> Unit)?,
@@ -295,7 +295,7 @@ private fun AudioPlayerCard(
         shape = MediaCardShape
     ) {
         // The player over the whole app, where there's one to open: the badge the other previews open theirs with
-        val openPlayer = LocalOpenAudioPlayer.current
+        val openPlayer = LocalOpenSongPlayer.current
         Column(modifier = Modifier.padding(12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 MiniCover(albumArtSource, size = 72.dp, onLoad = onLoadArt, contentDescription = stringResource(R.string.media_album_art))
@@ -372,11 +372,11 @@ private fun AudioPlayerCard(
 }
 
 /**
- * What [AudioPlayerFullscreen] shows, laid out as the player over the app's whole screen (see FullPlayer): [player] as
- * [AudioPlayerCard] has it, and the same way of starting the song when the background player has another one.
+ * What [SongDetailsFullscreen] shows, laid out as the player over the app's whole screen (see FullPlayer): [player] as
+ * [SongCard] has it, and the same way of starting the song when the background player has another one.
  */
 @Composable
-private fun AudioPlayerFullContent(
+private fun SongFullscreenContent(
     player: Player?,
     isThisSong: Boolean,
     startThisSong: ((Long) -> Unit)?,
@@ -479,10 +479,10 @@ private fun AudioPlayerFullContent(
 /** Paused partway (the preview's player loads nothing, see rememberManagedPlayer); the second one's cover waits for a tap. */
 @ThemePreviews
 @Composable
-private fun AudioPlayerPreviewPreview() {
+private fun SongDetailsPlayerPreview() {
     PreviewTheme(padding = 16.dp) {
         Column {
-            AudioPlayerPreview(
+            SongDetailsPlayer(
                 audioUri = Uri.EMPTY,
                 apiKey = null,
                 title = "A Song",
@@ -491,7 +491,7 @@ private fun AudioPlayerPreviewPreview() {
                 albumArtSource = null,
                 durationHintMillis = 213_000
             )
-            AudioPlayerPreview(
+            SongDetailsPlayer(
                 audioUri = Uri.EMPTY,
                 apiKey = null,
                 title = PreviewSamples.song.name,
@@ -508,8 +508,8 @@ private fun AudioPlayerPreviewPreview() {
 /** A song over the whole screen, as the fullscreen view of a file's details shows one swiped to; not started yet. */
 @ScreenPreviews
 @Composable
-private fun AudioPlayerFullscreenPreview() {
+private fun SongDetailsFullscreenPreview() {
     PreviewTheme {
-        AudioPlayerFullscreen(audioUri = Uri.EMPTY, apiKey = null, title = PreviewSamples.song.name, albumArtSource = null, onBack = {})
+        SongDetailsFullscreen(audioUri = Uri.EMPTY, apiKey = null, title = PreviewSamples.song.name, albumArtSource = null, onBack = {})
     }
 }

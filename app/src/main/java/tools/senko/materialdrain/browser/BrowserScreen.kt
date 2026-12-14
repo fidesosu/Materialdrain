@@ -63,7 +63,7 @@ import tools.senko.materialdrain.ui.components.TextUploadEditor
 import tools.senko.materialdrain.ui.icons.filled.Description
 import tools.senko.materialdrain.files.FileActionDialogs
 import tools.senko.materialdrain.files.FileActionRequest
-import tools.senko.materialdrain.files.FileInfoViewModel
+import tools.senko.materialdrain.files.FilesViewModel
 import tools.senko.materialdrain.download.DownloadStyle
 import tools.senko.materialdrain.files.SelectionAction
 import tools.senko.materialdrain.files.key
@@ -108,7 +108,7 @@ private fun FileList.asFolder(): StorageNode = StorageNode(ref = StorageRef(id =
 fun BrowserScreen(
     mode: BrowserMode,
     filesystemViewModel: FilesystemViewModel,
-    fileInfoViewModel: FileInfoViewModel,
+    filesViewModel: FilesViewModel,
     listViewModel: ListViewModel,
     appSettings: AppSettings,
     // Capabilities this screen's config entry takes away, on top of what the host itself can't do (see ScreenConfig)
@@ -141,7 +141,7 @@ fun BrowserScreen(
     onUploadFiles: ((List<Uri>) -> Unit)? = null,
     /** Told whether a bar is at the bottom of the screen (the selection's, or one waiting for a place), see App.kt */
     onBottomBarChange: (Boolean) -> Unit = {},
-    /** Opens an archive as a folder: the ⋮ menu of one offers it (see FileInfoViewModel.archiveRefOf); null for no such */
+    /** Opens an archive as a folder: the ⋮ menu of one offers it (see FilesViewModel.archiveRefOf); null for no such */
     onBrowseArchive: ((OpenArchive) -> Unit)? = null,
     /** What going back from the top of an archive opened in this Filesystem tab does, when it's not going up a folder. */
     onLeaveArchive: (StorageRef) -> (() -> Unit)? = { null },
@@ -159,16 +159,16 @@ fun BrowserScreen(
     val fsState by filesystemViewModel.uiState.collectAsState()
     val fsDisplayedChildren by filesystemViewModel.displayedChildren.collectAsState()
     val fsDisplayedPath by filesystemViewModel.displayedPath.collectAsState()
-    val fileState by fileInfoViewModel.uiState.collectAsState()
-    val displayedFiles by fileInfoViewModel.displayedFiles.collectAsState()
+    val fileState by filesViewModel.uiState.collectAsState()
+    val displayedFiles by filesViewModel.displayedFiles.collectAsState()
     val listState by listViewModel.uiState.collectAsState()
     val listDisplayedFiles by listViewModel.displayedListFiles.collectAsState()
     val openedList = listState.openedList.takeIf { mode == BrowserMode.LISTS }
     val context = LocalContext.current
     // Only whether a transfer runs (and which file an upload is on), not each of its progress ticks: those would redraw the
     // whole screen several times a second. The progress itself is the bar above (see App.kt's TransferBarSlot)
-    val downloads = fileInfoViewModel.downloads.collectAsState()
-    val downloading by remember(fileInfoViewModel) { derivedStateOf { downloads.value.isDownloading } }
+    val downloads = filesViewModel.downloads.collectAsState()
+    val downloading by remember(filesViewModel) { derivedStateOf { downloads.value.isDownloading } }
     val fsUploadProgress = filesystemViewModel.uploadProgress.collectAsState()
     val fsUploadStatus by remember(filesystemViewModel) { derivedStateOf { fsUploadProgress.value?.statusLine(res) } }
 
@@ -213,10 +213,10 @@ fun BrowserScreen(
     val refresh: () -> Unit = when (mode) {
         BrowserMode.FILESYSTEM -> { { filesystemViewModel.refreshCurrentPath() } }
         // What a search everywhere has kept of them is as old
-        BrowserMode.FILES -> { { globalSearch?.forget(fileInfoViewModel.activeHostId); fileInfoViewModel.fetchUserFiles() } }
+        BrowserMode.FILES -> { { globalSearch?.forget(filesViewModel.activeHostId); filesViewModel.fetchUserFiles() } }
         BrowserMode.LISTS -> {
             {
-                globalSearch?.forget(fileInfoViewModel.activeHostId)
+                globalSearch?.forget(filesViewModel.activeHostId)
                 if (openedList == null) listViewModel.fetchUserLists() else listViewModel.refreshOpenedList()
             }
         }
@@ -365,9 +365,9 @@ fun BrowserScreen(
                 listState.lists.firstOrNull { it.id == node.ref.id }?.let { listViewModel.openList(it) }
             else -> {
                 // The files beside it, in the order they're shown, for a swipe in the details (Look and feel)
-                fileInfoViewModel.setNeighbours(entries.filter { !it.isDirectory }, byNode = mode == BrowserMode.FILESYSTEM)
-                if (mode == BrowserMode.FILESYSTEM) fileInfoViewModel.setFileInfoFromNode(node)
-                else fileInfoViewModel.fetchFileInfo(node.key)
+                filesViewModel.setNeighbours(entries.filter { !it.isDirectory }, byNode = mode == BrowserMode.FILESYSTEM)
+                if (mode == BrowserMode.FILESYSTEM) filesViewModel.setFileInfoFromNode(node)
+                else filesViewModel.fetchFileInfo(node.key)
                 onFileSelected()
             }
         }
@@ -505,7 +505,7 @@ fun BrowserScreen(
             files = if (mode == BrowserMode.FILES) fileState.userFilesList else listState.listFiles
         )
         val search = if (everywhere) rememberSearchEverywhere(globalSearch, allHosts, typed = searchQuery.isNotBlank()) else here
-        val activeHostId = fileInfoViewModel.activeHostId
+        val activeHostId = filesViewModel.activeHostId
         SearchModal(
             query = searchQuery,
             onQueryChange = { searchQuery = it },
@@ -515,7 +515,7 @@ fun BrowserScreen(
             },
             resultLimit = resultLimit,
             // The pictures are asked for with the active host's login, so another host's can't be
-            thumbnailFor = { hit -> if (hit.place == null || hit.place.hostId == activeHostId) fileInfoViewModel.thumbnailFor(hit.node) else null },
+            thumbnailFor = { hit -> if (hit.place == null || hit.place.hostId == activeHostId) filesViewModel.thumbnailFor(hit.node) else null },
             placeholder = when {
                 everywhere -> stringResource(if (allHosts) R.string.settings_search_all_hosts else R.string.settings_search_all_pages)
                 mode == BrowserMode.FILESYSTEM -> stringResource(R.string.browser_search_this_folder_and_its)
@@ -539,7 +539,7 @@ fun BrowserScreen(
     }
     FileActionDialogs(
         request = actionRequest,
-        fileInfoViewModel = fileInfoViewModel,
+        filesViewModel = filesViewModel,
         filesystemViewModel = filesystemViewModel,
         onDismiss = { actionRequest = null },
         onStarted = { exitSelection() },
@@ -563,7 +563,7 @@ fun BrowserScreen(
             emptyList()
         } else {
             val byKey = selectedEntries.associateBy { it.key }
-            selectedKeys.mapNotNull { byKey[it] }.mapNotNull { fileInfoViewModel.queueSongOf(it) }
+            selectedKeys.mapNotNull { byKey[it] }.mapNotNull { filesViewModel.queueSongOf(it) }
         }
     }
     val addSongsToQueue = playback?.let { player ->
@@ -587,10 +587,10 @@ fun BrowserScreen(
             // One file is only downloaded; a folder, or several things, each file on its own or all in one zip
             val single = selectedEntries.singleOrNull()
             if (single != null && !single.isDirectory) {
-                add(SelectionAction(stringResource(R.string.browser_download), Icons.Filled.Download, { fileInfoViewModel.initiateDownloadFile(single); exitSelection() }))
+                add(SelectionAction(stringResource(R.string.browser_download), Icons.Filled.Download, { filesViewModel.initiateDownloadFile(single); exitSelection() }))
             } else {
                 add(downloadChoices(res, enabled = selectedEntries.isNotEmpty()) { style ->
-                    fileInfoViewModel.downloadItems(selectedEntries, style, single?.name ?: folderName)
+                    filesViewModel.downloadItems(selectedEntries, style, single?.name ?: folderName)
                     exitSelection()
                 })
             }
@@ -603,11 +603,11 @@ fun BrowserScreen(
         BrowserMode.FILES, BrowserMode.LISTS -> buildList {
             // Each file on its own, or all of them in one archive; one file is only downloaded
             if (files.size <= 1) {
-                add(SelectionAction(stringResource(R.string.browser_download), Icons.Filled.Download, { fileInfoViewModel.downloadFilesSequentially(files); exitSelection() }, enabled = files.isNotEmpty()))
+                add(SelectionAction(stringResource(R.string.browser_download), Icons.Filled.Download, { filesViewModel.downloadFilesSequentially(files); exitSelection() }, enabled = files.isNotEmpty()))
             } else {
                 add(downloadChoices(res, enabled = true) { style ->
-                    if (style == DownloadStyle.ZIP) fileInfoViewModel.downloadFilesAsZip(files, openedList?.title ?: res.getString(R.string.browser_pixeldrain_files))
-                    else fileInfoViewModel.downloadFilesSequentially(files)
+                    if (style == DownloadStyle.ZIP) filesViewModel.downloadFilesAsZip(files, openedList?.title ?: res.getString(R.string.browser_pixeldrain_files))
+                    else filesViewModel.downloadFilesSequentially(files)
                     exitSelection()
                 })
             }
@@ -637,11 +637,11 @@ fun BrowserScreen(
                     group = ScreenActionGroup.PAGE,
                     choices = if (listFiles.size > 1) {
                         downloadScreenChoices(res) { style ->
-                            if (style == DownloadStyle.ZIP) fileInfoViewModel.downloadFilesAsZip(listFiles, openedList.title)
-                            else fileInfoViewModel.downloadFilesSequentially(listFiles, title = openedList.title)
+                            if (style == DownloadStyle.ZIP) filesViewModel.downloadFilesAsZip(listFiles, openedList.title)
+                            else filesViewModel.downloadFilesSequentially(listFiles, title = openedList.title)
                         }
                     } else emptyList()
-                ) { fileInfoViewModel.downloadFilesSequentially(listFiles) }
+                ) { filesViewModel.downloadFilesSequentially(listFiles) }
             )
         }
         // The open folder itself, with everything in it
@@ -652,7 +652,7 @@ fun BrowserScreen(
                     Icons.Filled.Download,
                     stringResource(R.string.browser_download_this_folder),
                     group = ScreenActionGroup.PAGE,
-                    choices = downloadScreenChoices(res) { style -> fileInfoViewModel.downloadItems(listOf(folder), style, folderName) }
+                    choices = downloadScreenChoices(res) { style -> filesViewModel.downloadItems(listOf(folder), style, folderName) }
                 ) {}
             )
         }
@@ -767,7 +767,7 @@ fun BrowserScreen(
         // there, else the downloads. Offered as a Cancel card next to the sorting
         onCancelTransfer = when {
             mode == BrowserMode.FILESYSTEM && fsUploadStatus != null -> { { filesystemViewModel.cancelUpload() } }
-            downloading -> { { fileInfoViewModel.cancelAllDownloads() } }
+            downloading -> { { filesViewModel.cancelAllDownloads() } }
             else -> null
         },
         pathSegments = when {
@@ -802,11 +802,11 @@ fun BrowserScreen(
         canDeleteFs = fsState.canDelete && !fsState.isModifying && canDelete,
         canDelete = canDelete,
         listCanEdit = listCanEdit,
-        thumbnailFor = { fileInfoViewModel.thumbnailFor(it) },
+        thumbnailFor = { filesViewModel.thumbnailFor(it) },
         shareUrlFor = { node ->
             when {
-                !node.isDirectory -> fileInfoViewModel.shareUrlFor(node)
-                mode == BrowserMode.LISTS -> node.ref.id?.let { fileInfoViewModel.listShareUrlFor(it) }
+                !node.isDirectory -> filesViewModel.shareUrlFor(node)
+                mode == BrowserMode.LISTS -> node.ref.id?.let { filesViewModel.listShareUrlFor(it) }
                 else -> null
             }
         },
@@ -818,19 +818,19 @@ fun BrowserScreen(
                 when {
                     // A list of the overview, as its files
                     mode == BrowserMode.LISTS && openedList == null ->
-                        listState.lists.firstOrNull { it.id == node.ref.id }?.let { fileInfoViewModel.downloadList(it, style) }
-                    node.isDirectory -> fileInfoViewModel.downloadItems(listOf(node), style, node.name)
-                    else -> fileInfoViewModel.initiateDownloadFile(node)
+                        listState.lists.firstOrNull { it.id == node.ref.id }?.let { filesViewModel.downloadList(it, style) }
+                    node.isDirectory -> filesViewModel.downloadItems(listOf(node), style, node.name)
+                    else -> filesViewModel.initiateDownloadFile(node)
                 }
             },
             downloadHasChoices = { node ->
                 if (mode == BrowserMode.LISTS && openedList == null) (listState.lists.firstOrNull { it.id == node.ref.id }?.fileCount ?: 0) > 1
                 else node.isDirectory
             },
-            shareFile = { node -> fileInfoViewModel.shareFile(node) },
+            shareFile = { node -> filesViewModel.shareFile(node) },
             browse = { node ->
                 onBrowseArchive?.let { open ->
-                    fileInfoViewModel.archiveRefOf(node)?.let { ref -> { open(OpenArchive(ref, node.name)) } }
+                    filesViewModel.archiveRefOf(node)?.let { ref -> { open(OpenArchive(ref, node.name)) } }
                 }
             },
             rename = { node -> entryToRename = node },
@@ -843,7 +843,7 @@ fun BrowserScreen(
             removeFromList = { node -> openedList?.let { actionRequest = FileActionRequest.RemoveFromList(listOf(node), it, listState.listFiles.size) } },
             addToQueue = playback?.let { player ->
                 { node ->
-                    fileInfoViewModel.queueSongOf(node)?.let { song ->
+                    filesViewModel.queueSongOf(node)?.let { song ->
                         val wasEmpty = player.mediaItemCount == 0
                         player.addToQueue(song, placeholderArt)
                         messages.show(if (wasEmpty) res.getString(R.string.browser_playing, node.name) else res.getString(R.string.browser_added_to_the_queue))

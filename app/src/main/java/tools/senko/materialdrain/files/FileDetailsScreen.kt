@@ -89,7 +89,7 @@ import tools.senko.materialdrain.ui.components.ExpandableText
 import tools.senko.materialdrain.ui.components.FileIcon
 import tools.senko.materialdrain.ui.components.FadeText
 import tools.senko.materialdrain.ui.components.fileKindLabel
-import tools.senko.materialdrain.ui.media.AudioPlayerPreview
+import tools.senko.materialdrain.ui.media.SongDetailsPlayer
 import tools.senko.materialdrain.ui.media.BlurredBackdrop
 import tools.senko.materialdrain.ui.media.FullScreenContent
 import tools.senko.materialdrain.ui.media.FullScreenFile
@@ -131,12 +131,12 @@ import tools.senko.materialdrain.text.languageFor
 /** The corners of the cards on this page, the same as the app's other floating cards. */
 private val DetailCardShape = AppShapes.Card
 
-/** What a file's details do, handed to [FileInfoDetailsCard]: FileInfoViewModel's in the app, nothing in a preview. */
+/** What a file's details do, handed to [FileDetailsScreen]: FilesViewModel's in the app, nothing in a preview. */
 class FileDetailsActions(
     val loadPreview: () -> Unit = {},
-    /** Copies the file into the app for its preview (a PDF, a file inside an archive), see FileInfoViewModel.loadCopy */
+    /** Copies the file into the app for its preview (a PDF, a file inside an archive), see FilesViewModel.loadCopy */
     val loadCopy: () -> Unit = {},
-    /** Loads a text that's too big for the preview anyway (see FileInfoViewModel.loadWholeText) */
+    /** Loads a text that's too big for the preview anyway (see FilesViewModel.loadWholeText) */
     val loadWholeText: () -> Unit = {},
     /** Opens the archive as a folder; null for a file that isn't one, or can't be looked inside */
     val browseArchive: (() -> Unit)? = null,
@@ -156,9 +156,9 @@ class FileDetailsActions(
 
 @Composable
 @androidx.media3.common.util.UnstableApi
-fun FileInfoDetailsCard(
+fun FileDetailsScreen(
     fileInfo: StorageNode,
-    fileInfoViewModel: FileInfoViewModel,
+    filesViewModel: FilesViewModel,
     context: Context,
     snackbarHostState: SnackbarHostState,
     /** Look and feel, Swipe between files: also in the fullscreen preview */
@@ -166,33 +166,33 @@ fun FileInfoDetailsCard(
     /** Opens an archive as a folder, in the tab the details were opened from; null where there's no such tab */
     onBrowseArchive: ((OpenArchive) -> Unit)? = null
 ) {
-    val uiState by fileInfoViewModel.uiState.collectAsState()
-    val confirmDownload by fileInfoViewModel.confirmDownloadTap.collectAsState()
+    val uiState by filesViewModel.uiState.collectAsState()
+    val confirmDownload by filesViewModel.confirmDownloadTap.collectAsState()
     val openArchive by rememberUpdatedState(onBrowseArchive)
-    FileInfoDetailsCard(
+    FileDetailsScreen(
         fileInfo = fileInfo,
         uiState = uiState,
-        thumbnailUrl = fileInfoViewModel.previewThumbnailFor(fileInfo),
-        rawFileUrl = fileInfoViewModel.rawUrlFor(fileInfo).orEmpty(),
-        shareUrl = fileInfoViewModel.shareUrlFor(fileInfo),
-        canDelete = fileInfoViewModel.canDelete(fileInfo),
-        downloads = fileInfoViewModel.downloads,
+        thumbnailUrl = filesViewModel.previewThumbnailFor(fileInfo),
+        rawFileUrl = filesViewModel.rawUrlFor(fileInfo).orEmpty(),
+        shareUrl = filesViewModel.shareUrlFor(fileInfo),
+        canDelete = filesViewModel.canDelete(fileInfo),
+        downloads = filesViewModel.downloads,
         confirmDownload = confirmDownload,
-        songQueue = remember(fileInfoViewModel, fileInfo, uiState.archiveMedia) { fileInfoViewModel.songQueueFor(fileInfo) },
-        actions = remember(fileInfoViewModel, fileInfo, swipeBetweenFiles, onBrowseArchive != null) {
+        songQueue = remember(filesViewModel, fileInfo, uiState.archiveMedia) { filesViewModel.songQueueFor(fileInfo) },
+        actions = remember(filesViewModel, fileInfo, swipeBetweenFiles, onBrowseArchive != null) {
             FileDetailsActions(
-                loadPreview = fileInfoViewModel::loadPreview,
-                loadCopy = fileInfoViewModel::loadCopy,
-                loadWholeText = fileInfoViewModel::loadWholeText,
+                loadPreview = filesViewModel::loadPreview,
+                loadCopy = filesViewModel::loadCopy,
+                loadWholeText = filesViewModel::loadWholeText,
                 browseArchive = if (onBrowseArchive == null) null else {
-                    fileInfoViewModel.archiveRefOf(fileInfo)?.let { ref -> { openArchive?.invoke(OpenArchive(ref, fileInfo.name)) } }
+                    filesViewModel.archiveRefOf(fileInfo)?.let { ref -> { openArchive?.invoke(OpenArchive(ref, fileInfo.name)) } }
                 },
-                retryArchive = fileInfoViewModel::retryArchive,
-                download = { fileInfoViewModel.initiateDownloadFile(fileInfo) },
-                cancelDownload = { fileInfoViewModel.cancelDownload(fileInfo) },
-                delete = { fileInfoViewModel.initiateDeleteFile(fileInfo) },
-                shareFile = { fileInfoViewModel.shareFile(fileInfo) },
-                openNeighbour = if (swipeBetweenFiles) { toNext -> fileInfoViewModel.openNeighbour(toNext, withinGroup = true) } else null
+                retryArchive = filesViewModel::retryArchive,
+                download = { filesViewModel.initiateDownloadFile(fileInfo) },
+                cancelDownload = { filesViewModel.cancelDownload(fileInfo) },
+                delete = { filesViewModel.initiateDeleteFile(fileInfo) },
+                shareFile = { filesViewModel.shareFile(fileInfo) },
+                openNeighbour = if (swipeBetweenFiles) { toNext -> filesViewModel.openNeighbour(toNext, withinGroup = true) } else null
             )
         },
         context = context,
@@ -206,9 +206,9 @@ fun FileInfoDetailsCard(
  */
 @Composable
 @androidx.media3.common.util.UnstableApi
-fun FileInfoDetailsCard(
+fun FileDetailsScreen(
     fileInfo: StorageNode,
-    uiState: FileInfoUiState,
+    uiState: FilesUiState,
     thumbnailUrl: String?,
     rawFileUrl: String,
     shareUrl: String?,
@@ -218,7 +218,7 @@ fun FileInfoDetailsCard(
     actions: FileDetailsActions,
     context: Context,
     snackbarHostState: SnackbarHostState,
-    /** A song's list, which the background player goes on with after it (see AudioPlayerPreview) */
+    /** A song's list, which the background player goes on with after it (see SongDetailsPlayer) */
     songQueue: SongQueue? = null
 ) {
     // The app's texts, for those its callbacks show
@@ -320,7 +320,7 @@ fun FileInfoDetailsCard(
                     // out of the song, see MediaCovers), which the file list has loaded already when the data saver lets
                     // thumbnails show, so it costs nothing; otherwise it waits to be tapped
                     val cover = actualThumbnailUrl?.takeIf { LocalDataSaver.current.showsThumbnail(it) }
-                    AudioPlayerPreview(
+                    SongDetailsPlayer(
                         audioUri = rawFileApiUrl.toUri(),
                         apiKey = previewApiKey,
                         title = fileInfo.name,
@@ -363,7 +363,7 @@ fun FileInfoDetailsCard(
                         onFullScreenClick = { fullScreenOpen = true }
                     )
                 } else if (previewType?.startsWith("audio/") == true) {
-                    AudioPlayerPreview(
+                    SongDetailsPlayer(
                         audioUri = rawFileApiUrl.toUri(),
                         apiKey = previewApiKey,
                         title = fileInfo.name,
@@ -1112,7 +1112,7 @@ private fun autoDeleteText(rich: PixeldrainRichDetails, res: Resources): String?
 @Composable
 private fun FileDetailsPreview(
     file: StorageNode,
-    uiState: FileInfoUiState = FileInfoUiState(),
+    uiState: FilesUiState = FilesUiState(),
     downloads: DownloadsState = DownloadsState(),
     browsable: Boolean = false
 ) {
@@ -1127,11 +1127,11 @@ private fun FileDetailsPreview(
 @Composable
 internal fun SampleFileDetails(
     file: StorageNode,
-    uiState: FileInfoUiState = FileInfoUiState(),
+    uiState: FilesUiState = FilesUiState(),
     downloads: DownloadsState = DownloadsState(),
     browsable: Boolean = false
 ) {
-    FileInfoDetailsCard(
+    FileDetailsScreen(
         fileInfo = file,
         uiState = uiState.copy(fileInfo = file),
         thumbnailUrl = null,
@@ -1158,7 +1158,7 @@ private fun FileDetailsPicturePreview() = FileDetailsPreview(PreviewSamples.pixe
 @Composable
 private fun FileDetailsTextPreview() = FileDetailsPreview(
     PreviewSamples.text,
-    FileInfoUiState(textPreviewContent = PreviewSamples.CODE, textPreviewFullContent = PreviewSamples.CODE)
+    FilesUiState(textPreviewContent = PreviewSamples.CODE, textPreviewFullContent = PreviewSamples.CODE)
 )
 
 /** A PDF, with the previews' made-up pages (see PdfPreview.kt). */
@@ -1167,7 +1167,7 @@ private fun FileDetailsTextPreview() = FileDetailsPreview(
 @Composable
 private fun FileDetailsPdfPreview() = FileDetailsPreview(
     PreviewSamples.pdf,
-    FileInfoUiState(pdfPreview = FileCopyState.Ready(java.io.File("sample.pdf")))
+    FilesUiState(pdfPreview = FileCopyState.Ready(java.io.File("sample.pdf")))
 )
 
 /** A song: its player, which streams only once it's played. */
@@ -1182,7 +1182,7 @@ private fun FileDetailsSongPreview() = FileDetailsPreview(PreviewSamples.song)
 @Composable
 private fun FileDetailsArchivePreview() = FileDetailsPreview(
     PreviewSamples.archive,
-    FileInfoUiState(archive = ArchiveSummary(PreviewSamples.archive.ref, fileCount = 214, unpackedBytes = 1_288_490_188)),
+    FilesUiState(archive = ArchiveSummary(PreviewSamples.archive.ref, fileCount = 214, unpackedBytes = 1_288_490_188)),
     browsable = true
 )
 
@@ -1207,7 +1207,7 @@ private fun BrowseButtonPreview() {
 @androidx.media3.common.util.UnstableApi
 @ScreenPreviews
 @Composable
-private fun FileDetailsHeldPreview() = FileDetailsPreview(PreviewSamples.video, FileInfoUiState(previewHeld = true))
+private fun FileDetailsHeldPreview() = FileDetailsPreview(PreviewSamples.video, FilesUiState(previewHeld = true))
 
 /** Downloading: the download button shows how far along it is. */
 @androidx.media3.common.util.UnstableApi

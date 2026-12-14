@@ -420,7 +420,7 @@ private class TextMatch(val line: Int, val start: Int, val end: Int)
  * stay smooth: only the lines on screen are laid out, and the colouring is worked out away from the main thread.
  *
  * @param content the whole text; null while it loads, or with [message] saying why it isn't there
- * @param onLoadAnyway loads a text that was too big for the preview, when it can be (see FileInfoViewModel.loadWholeText)
+ * @param onLoadAnyway loads a text that was too big for the preview, when it can be (see FilesViewModel.loadWholeText)
  */
 @Composable
 fun CodeFullscreenContent(
