@@ -1,5 +1,6 @@
 package tools.senko.materialdrain.settings.ui
 
+import tools.senko.materialdrain.ui.components.TextInputDialog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -36,7 +37,7 @@ import androidx.compose.ui.res.stringResource
 import tools.senko.materialdrain.R
 import androidx.annotation.StringRes
 
-/** Like TextInputDialog, but an empty value can be saved too: it removes the setting. */
+/** Changes a text of the account. An empty one can be saved too: it removes the setting. */
 @Composable
 internal fun EditableTextDialog(
     title: String,
@@ -46,28 +47,18 @@ internal fun EditableTextDialog(
     singleLine: Boolean = true,
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit
-) {
-    var value by remember { mutableStateOf(initialValue) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = value,
-                    onValueChange = { value = it },
-                    label = { Text(label) },
-                    singleLine = singleLine,
-                    minLines = if (singleLine) 1 else 3,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                supportingText?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-            }
-        },
-        confirmButton = { Button(onClick = { onConfirm(value) }, enabled = value != initialValue) { Text(stringResource(R.string.settings_save)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.browser_cancel)) } }
-    )
-}
+) = TextInputDialog(
+    title = title,
+    label = label,
+    confirmLabel = stringResource(R.string.settings_save),
+    initialValue = initialValue,
+    supportingText = supportingText,
+    singleLine = singleLine,
+    fieldModifier = Modifier.fillMaxWidth(),
+    canConfirm = { it != initialValue },
+    onConfirm = onConfirm,
+    onDismiss = onDismiss
+)
 
 private const val BYTES_PER_GB = 1_000_000_000L
 

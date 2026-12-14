@@ -1,5 +1,6 @@
 package tools.senko.materialdrain.files
 
+import tools.senko.materialdrain.util.copyToClipboard
 import tools.senko.materialdrain.ui.media.InlineFileCopy
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -10,8 +11,6 @@ import androidx.compose.animation.Crossfade
 import tools.senko.materialdrain.filesystem.OpenArchive
 import tools.senko.materialdrain.ui.media.MediaScrim
 import tools.senko.materialdrain.ui.theme.AppShapes
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -112,7 +111,6 @@ import tools.senko.materialdrain.ui.preview.ThemePreviews
 import tools.senko.materialdrain.ui.preview.PreviewSamples
 import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.foundation.layout.Arrangement
-import tools.senko.materialdrain.provider.api.StorageRef
 import androidx.compose.ui.platform.LocalInspectionMode
 import tools.senko.materialdrain.ui.preview.LongScreenPreviews
 import androidx.compose.ui.res.stringResource
@@ -218,7 +216,6 @@ fun FileInfoDetailsCard(
     val localContext = LocalContext.current
     val inPreview = LocalInspectionMode.current
     val coroutineScope = rememberCoroutineScope()
-    val clipboardManager = localContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
 
     // Whether the file is open fullscreen (a picture, a video, a text or a PDF). It shows the file the page shows, which a
     // swipe there changes
@@ -249,7 +246,7 @@ fun FileInfoDetailsCard(
 
     /** Copies [text] and says so, naming [what] was copied. */
     fun copy(what: String, text: String) {
-        clipboardManager.setPrimaryClip(ClipData.newPlainText(what, text))
+        copyToClipboard(localContext, what, text)
         coroutineScope.launch { snackbarHostState.showSnackbar(res.getString(R.string.files_what_copied, what)) }
     }
 

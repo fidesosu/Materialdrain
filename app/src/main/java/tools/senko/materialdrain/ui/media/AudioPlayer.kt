@@ -24,7 +24,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -209,6 +208,40 @@ internal fun songItem(id: String, uri: Uri, title: String?, artist: String?, alb
 }
 
 /**
+ * A song as a file's details show it, in [player] ([state] is what that's doing): when it isn't [isThisSong] (the
+ * background player has another one), at the start and as long as [durationHintMillis] says. What's asked of it then starts
+ * it, with [startThisSong] (from where it's asked to).
+ */
+private class DetailsSong(
+    private val player: Player?,
+    val state: PlayerUiState?,
+    isThisSong: Boolean,
+    private val startThisSong: ((Long) -> Unit)?,
+    private val durationHintMillis: Long? = null
+) {
+    /** What the player does with this song, null when it has another one or there's no player yet. */
+    val own: PlayerUiState? = state?.takeIf { isThisSong }
+    val durationMs: Long get() = own?.durationMs?.takeIf { it > 0 } ?: durationHintMillis ?: 0L
+    val positionMs: Long get() = own?.positionMs ?: 0L
+    val playing: Boolean get() = own != null && own.playWhenReady && !own.isEnded
+
+    /** Starts this song at [positionMs], or does [action] with the player which has it already. */
+    private fun startOr(positionMs: Long, action: () -> Unit) {
+        if (own == null) startThisSong?.invoke(positionMs) else action()
+    }
+
+    fun togglePlayPause() = startOr(0L) { state?.togglePlayPause() }
+
+    fun skipBy(deltaMs: Long) = startOr(deltaMs.coerceAtLeast(0L)) { state?.seekBy(deltaMs) }
+
+    fun seekTo(positionMs: Long) = startOr(positionMs) {
+        // Seeking loads the media if it wasn't loaded yet
+        player?.let { if (it.playbackState == Player.STATE_IDLE) it.prepare() }
+        state?.seekTo(positionMs)
+    }
+}
+
+/**
  * The card of [AudioPlayerPreview], showing [player] (null while the background player is connecting). When it isn't
  * [isThisSong] (the background player has another one), it shows the song at the start, and play, a skip or a seek start
  * it with [startThisSong] (from where it's asked to).
@@ -228,21 +261,13 @@ private fun AudioPlayerCard(
     outerPadding: PaddingValues,
     onLoadArt: (() -> Unit)?
 ) {
-    val state = player?.let { rememberPlayerUiState(it) }
-    val stepMs = LocalPlayerSettings.current.seekStepMs
+    val song = DetailsSong(player, player?.let { rememberPlayerUiState(it) }, isThisSong, startThisSong, durationHintMillis)
     // What it shows: the player's, when it plays this song
-    val own = state?.takeIf { isThisSong }
-
-    var scrubbing by remember { mutableStateOf(false) }
-    var scrubPositionMs by remember { mutableLongStateOf(0L) }
-
-    val duration = own?.durationMs?.takeIf { it > 0 } ?: durationHintMillis ?: 0L
-    val shownPosition = if (scrubbing) scrubPositionMs else own?.positionMs ?: 0L
-    val playing = own != null && own.playWhenReady && !own.isEnded
-    // From where it's asked to, this song in the player, or the player as it is
-    fun startOr(positionMs: Long, action: () -> Unit) {
-        if (own == null) startThisSong?.invoke(positionMs) else action()
-    }
+    val own = song.own
+    val stepMs = LocalPlayerSettings.current.seekStepMs
+    val scrub = remember { SongScrub() }
+    val shownPosition = scrub.positionMs ?: song.positionMs
+    val duration = song.durationMs
     val onSurface = MaterialTheme.colorScheme.onSurface
     val quietContainer = onSurface.copy(alpha = 0.08f)
 
@@ -286,24 +311,7 @@ private fun AudioPlayerCard(
             }
 
             Spacer(Modifier.height(4.dp))
-            MediaSeekBar(
-                positionMs = shownPosition,
-                durationMs = duration,
-                bufferedMs = own?.bufferedMs ?: 0L,
-                onSeekStarted = { scrubbing = true },
-                onSeekPreview = { scrubPositionMs = it },
-                onSeekFinished = { target ->
-                    startOr(target) {
-                        // Seeking loads the media if it wasn't loaded yet
-                        player?.let { if (it.playbackState == Player.STATE_IDLE) it.prepare() }
-                        state?.seekTo(target)
-                    }
-                    scrubbing = false
-                },
-                activeColor = MaterialTheme.colorScheme.primary,
-                trackColor = onSurface.copy(alpha = 0.15f),
-                bufferedColor = onSurface.copy(alpha = 0.25f)
-            )
+            SongSeekBar(scrub, shownPosition, duration, own?.bufferedMs ?: 0L, onSeek = song::seekTo)
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -313,19 +321,19 @@ private fun AudioPlayerCard(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     MediaSkipButton(
-                        forward = false, stepMs = stepMs, onClick = { startOr(0L) { state?.seekBy(-stepMs) } },
+                        forward = false, stepMs = stepMs, onClick = { song.skipBy(-stepMs) },
                         container = quietContainer, contentColor = onSurface
                     )
                     MediaIconButton(
-                        icon = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (playing) stringResource(R.string.media_pause) else stringResource(R.string.media_play),
-                        onClick = { startOr(0L) { state?.togglePlayPause() } },
+                        icon = if (song.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = if (song.playing) stringResource(R.string.media_pause) else stringResource(R.string.media_play),
+                        onClick = song::togglePlayPause,
                         container = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
-                        enabled = state != null
+                        enabled = song.state != null
                     )
                     MediaSkipButton(
-                        forward = true, stepMs = stepMs, onClick = { startOr(stepMs) { state?.seekBy(stepMs) } },
+                        forward = true, stepMs = stepMs, onClick = { song.skipBy(stepMs) },
                         container = quietContainer, contentColor = onSurface
                     )
                 }
@@ -356,7 +364,7 @@ private fun AudioPlayerCard(
             own?.error?.let { error ->
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
                     Text(error.userMessage(), color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { own?.retry() }) { Text(stringResource(R.string.media_try_again)) }
+                    TextButton(onClick = { own.retry() }) { Text(stringResource(R.string.media_try_again)) }
                 }
             }
         }
@@ -377,17 +385,13 @@ private fun AudioPlayerFullContent(
     onBack: () -> Unit,
     modifier: Modifier
 ) {
-    val state = player?.let { rememberPlayerUiState(it) }
+    val song = DetailsSong(player, player?.let { rememberPlayerUiState(it) }, isThisSong, startThisSong)
+    // What it shows: the player's, when it plays this song
+    val own = song.own
     val stepMs = LocalPlayerSettings.current.seekStepMs
-    val own = state?.takeIf { isThisSong }
-    var scrubbing by remember { mutableStateOf(false) }
-    var scrubPositionMs by remember { mutableLongStateOf(0L) }
-    val duration = own?.durationMs?.takeIf { it > 0 } ?: 0L
-    val shownPosition = if (scrubbing) scrubPositionMs else own?.positionMs ?: 0L
-    val failed = own?.error != null
-    fun startOr(positionMs: Long, action: () -> Unit) {
-        if (own == null) startThisSong?.invoke(positionMs) else action()
-    }
+    val scrub = remember { SongScrub() }
+    val shownPosition = scrub.positionMs ?: song.positionMs
+    val duration = song.durationMs
     val colors = MaterialTheme.colorScheme
     val onSurface = colors.onSurface
     val surface = colors.surface
@@ -429,23 +433,7 @@ private fun AudioPlayerFullContent(
                 Text(details, style = MaterialTheme.typography.bodyLarge, color = colors.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Spacer(Modifier.height(16.dp))
-            MediaSeekBar(
-                positionMs = shownPosition,
-                durationMs = duration,
-                bufferedMs = own?.bufferedMs ?: 0L,
-                onSeekStarted = { scrubbing = true },
-                onSeekPreview = { scrubPositionMs = it },
-                onSeekFinished = { target ->
-                    startOr(target) {
-                        player?.let { if (it.playbackState == Player.STATE_IDLE) it.prepare() }
-                        state?.seekTo(target)
-                    }
-                    scrubbing = false
-                },
-                activeColor = colors.primary,
-                trackColor = onSurface.copy(alpha = 0.15f),
-                bufferedColor = onSurface.copy(alpha = 0.25f)
-            )
+            SongSeekBar(scrub, shownPosition, duration, own?.bufferedMs ?: 0L, onSeek = song::seekTo)
             Row(modifier = Modifier.fillMaxWidth()) {
                 Text(formatDurationMillis(shownPosition), style = MaterialTheme.typography.labelMedium, modifier = Modifier.weight(1f))
                 Text(if (duration > 0) formatDurationMillis(duration) else "--:--", style = MaterialTheme.typography.labelMedium)
@@ -458,18 +446,18 @@ private fun AudioPlayerFullContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 MediaSkipButton(
-                    forward = false, stepMs = stepMs, onClick = { startOr(0L) { state?.seekBy(-stepMs) } },
+                    forward = false, stepMs = stepMs, onClick = { song.skipBy(-stepMs) },
                     container = quietContainer, contentColor = onSurface
                 )
                 PlayPauseButton(
-                    playing = own != null && own.playWhenReady && !own.isEnded,
+                    playing = song.playing,
                     buffering = own?.isBuffering == true,
-                    failed = failed,
-                    onClick = { if (failed) own?.retry() else startOr(0L) { state?.togglePlayPause() } },
+                    failed = own?.error != null,
+                    onClick = { if (own?.error != null) own.retry() else song.togglePlayPause() },
                     size = 72.dp
                 )
                 MediaSkipButton(
-                    forward = true, stepMs = stepMs, onClick = { startOr(stepMs) { state?.seekBy(stepMs) } },
+                    forward = true, stepMs = stepMs, onClick = { song.skipBy(stepMs) },
                     container = quietContainer, contentColor = onSurface
                 )
             }

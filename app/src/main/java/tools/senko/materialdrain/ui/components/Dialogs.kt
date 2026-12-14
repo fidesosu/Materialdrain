@@ -62,6 +62,7 @@ import androidx.compose.ui.res.stringResource
 import tools.senko.materialdrain.R
 import androidx.compose.ui.platform.LocalResources
 
+/** Asks for a text. [canConfirm] says which can be confirmed: at first any but an empty one. */
 @Composable
 fun TextInputDialog(
     title: String,
@@ -70,6 +71,8 @@ fun TextInputDialog(
     initialValue: String = "",
     supportingText: String? = null,
     singleLine: Boolean = true,
+    fieldModifier: Modifier = Modifier,
+    canConfirm: (String) -> Boolean = { it.isNotBlank() },
     onConfirm: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -84,7 +87,8 @@ fun TextInputDialog(
                     onValueChange = { value = it },
                     label = { Text(label) },
                     singleLine = singleLine,
-                    minLines = if (singleLine) 1 else 3
+                    minLines = if (singleLine) 1 else 3,
+                    modifier = fieldModifier
                 )
                 supportingText?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
@@ -92,7 +96,7 @@ fun TextInputDialog(
             }
         },
         confirmButton = {
-            Button(onClick = { onConfirm(value) }, enabled = value.isNotBlank()) { Text(confirmLabel) }
+            Button(onClick = { onConfirm(value) }, enabled = canConfirm(value)) { Text(confirmLabel) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.browser_cancel)) } }
     )

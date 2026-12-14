@@ -1,11 +1,9 @@
 package tools.senko.materialdrain.ui.components
 
+import tools.senko.materialdrain.util.copyToClipboard
 import tools.senko.materialdrain.ui.media.MediaScrim
 import tools.senko.materialdrain.ui.theme.AppShapes
 import tools.senko.materialdrain.ui.media.MediaCardShape
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -450,8 +448,7 @@ fun CodeFullscreenContent(
 
     /** Copies [copied], and says so where the system doesn't (before Android 13). */
     fun copy(label: String, copied: String) {
-        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        clipboard.setPrimaryClip(ClipData.newPlainText(label, copied))
+        copyToClipboard(context, label, copied)
         if (Build.VERSION.SDK_INT < 33) Toast.makeText(context, "$label copied", Toast.LENGTH_SHORT).show()
     }
 

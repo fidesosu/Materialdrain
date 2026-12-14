@@ -1,9 +1,8 @@
 package tools.senko.materialdrain.upload
 
+import tools.senko.materialdrain.util.copyToClipboard
 import tools.senko.materialdrain.provider.api.StorageRef
 import tools.senko.materialdrain.provider.api.StorageNode
-import android.content.ClipboardManager
-import android.content.ClipData
 import android.app.Application
 import android.content.Context
 import android.content.pm.PackageInfo
@@ -44,7 +43,6 @@ import tools.senko.materialdrain.provider.ProviderConfigStore
 import tools.senko.materialdrain.provider.ProviderRegistry
 import tools.senko.materialdrain.provider.api.ApiResponse
 import tools.senko.materialdrain.provider.api.ProviderKind
-import tools.senko.materialdrain.provider.pixeldrain.internal.PixeldrainCoreApi
 import tools.senko.materialdrain.auth.SessionManager
 import tools.senko.materialdrain.files.isTextFile
 import tools.senko.materialdrain.transfer.TransferInfo
@@ -172,8 +170,8 @@ class UploadViewModel(
             provider.shareUrl(StorageNode(ref = StorageRef(id = id), name = name, isDirectory = false))
         }
         if (links.isEmpty()) return
-        application.getSystemService(ClipboardManager::class.java)
-            ?.setPrimaryClip(ClipData.newPlainText(if (links.size == 1) application.getString(R.string.files_link) else application.getString(R.string.upload_links), links.joinToString("\n")))
+        val label = application.getString(if (links.size == 1) R.string.files_link else R.string.upload_links)
+        copyToClipboard(application, label, links.joinToString("\n"))
     }
 
     /** Pixeldrain uploads need the login; other hosts take their own credentials. */
@@ -240,20 +238,21 @@ class UploadViewModel(
         }
     }
 
+    /** Without the files picked before, and how their upload went; a text being written stays. */
+    private fun UploadUiState.withNothingPicked() = copy(
+        pickedFile = null,
+        uploadTotalSizeBytes = null,
+        queuedItems = emptyList(),
+        errorMessage = null,
+        uploadResult = null,
+        uploadedBytes = 0L
+    )
+
     fun onFileSelected(uri: Uri?, context: Context) {
         // A pick still being read is replaced by this one
         pickJob?.cancel()
         if (uri == null) {
-            _uiState.update {
-                it.copy(
-                    pickedFile = null,
-                    uploadTotalSizeBytes = null,
-                    queuedItems = emptyList(),
-                    errorMessage = null,
-                    uploadResult = null,
-                    uploadedBytes = 0L
-                )
-            }
+            _uiState.update { it.withNothingPicked() }
             return
         }
         val appContext = context.applicationContext
@@ -480,17 +479,7 @@ class UploadViewModel(
                 // In the order they'll go in, from the start, so it can be seen before uploading (see uploadQueuedItems)
                 if (appSettings.uploadInModifiedOrder.value) inModifiedOrder(picked) else picked
             }
-            _uiState.update {
-                it.copy(
-                    queuedItems = items,
-                    pickedFile = null,
-                    uploadTotalSizeBytes = null,
-                    textToUpload = "",
-                    errorMessage = null,
-                    uploadResult = null,
-                    uploadedBytes = 0L
-                )
-            }
+            _uiState.update { it.withNothingPicked().copy(queuedItems = items, textToUpload = "") }
         }
     }
 
@@ -516,17 +505,7 @@ class UploadViewModel(
         pickJob?.cancel()
         pickJob = viewModelScope.launch {
             val items = withContext(Dispatchers.IO) { uris.map { uri -> readUploadItem(uri, context) } }
-            _uiState.update {
-                it.copy(
-                    queuedItems = items,
-                    pickedFile = null,
-                    uploadTotalSizeBytes = null,
-                    textToUpload = "",
-                    errorMessage = null,
-                    uploadResult = null,
-                    uploadedBytes = 0L
-                )
-            }
+            _uiState.update { it.withNothingPicked().copy(queuedItems = items, textToUpload = "") }
             uploadQueuedItems(fromScreen = false)
         }
     }
@@ -548,15 +527,7 @@ class UploadViewModel(
     fun onTextToUploadChanged(newText: String) {
         if (newText.isNotBlank()) {
             _uiState.update {
-                it.copy(
-                    textToUpload = newText,
-                    queuedItems = emptyList(),
-                    pickedFile = null,
-                    uploadTotalSizeBytes = newText.toByteArray().size.toLong(),
-                    errorMessage = null,
-                    uploadResult = null,
-                    uploadedBytes = 0L
-                )
+                it.withNothingPicked().copy(textToUpload = newText, uploadTotalSizeBytes = newText.toByteArray().size.toLong())
             }
         } else {
              _uiState.update {

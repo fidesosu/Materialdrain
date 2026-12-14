@@ -1,7 +1,8 @@
 package tools.senko.materialdrain.settings.ui
 
+import tools.senko.materialdrain.ui.components.ButtonSpinner
+import tools.senko.materialdrain.util.copyToClipboard
 import tools.senko.materialdrain.ui.theme.AppShapes
-import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.animation.animateContentSize
@@ -19,7 +20,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -32,14 +32,12 @@ import tools.senko.materialdrain.ui.icons.filled.Edit
 import tools.senko.materialdrain.ui.icons.filled.Error
 import tools.senko.materialdrain.ui.icons.filled.ExpandLess
 import tools.senko.materialdrain.ui.icons.filled.ExpandMore
-import tools.senko.materialdrain.ui.icons.filled.Folder
 import tools.senko.materialdrain.ui.icons.filled.Info
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -63,7 +61,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -74,7 +71,6 @@ import tools.senko.materialdrain.provider.StoredProvider
 import tools.senko.materialdrain.provider.hostTypeOf
 import tools.senko.materialdrain.provider.api.ConfigUpdates
 import tools.senko.materialdrain.provider.api.PasswordAuthMode
-import tools.senko.materialdrain.provider.api.ProviderCapability
 import tools.senko.materialdrain.provider.api.passwordAuth
 import tools.senko.materialdrain.ui.LocalReduceMotion
 import tools.senko.materialdrain.provider.api.ProviderConfigTemplates
@@ -238,7 +234,7 @@ private fun OtpDialog(prompt: OtpPrompt, busy: Boolean, viewModel: ProviderSetti
         },
         confirmButton = {
             TextButton(onClick = { viewModel.submitOtp(code) }, enabled = complete && !busy) {
-                if (busy) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp) else Text(stringResource(R.string.settings_sign_in))
+                if (busy) ButtonSpinner() else Text(stringResource(R.string.settings_sign_in))
             }
         },
         dismissButton = { TextButton(onClick = { viewModel.cancelOtp() }) { Text(stringResource(R.string.browser_cancel)) } }
@@ -395,7 +391,7 @@ private fun HostCard(
                                     enabled = canSignIn,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    if (signingIn) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp) else Text(stringResource(R.string.settings_sign_in))
+                                    if (signingIn) ButtonSpinner(18.dp) else Text(stringResource(R.string.settings_sign_in))
                                 }
                                 uiState.signInErrors[stored.id]?.let {
                                     Text(it, style = MaterialTheme.typography.bodySmall, color = colors.error)
@@ -443,18 +439,17 @@ private fun HostCard(
                             },
                             enabled = !busy
                         ) {
-                            if (busy) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                            if (busy) ButtonSpinner()
                             else Text(if (passwordMode == PasswordAuthMode.LOGIN && !showApiKey) stringResource(R.string.settings_test_connection) else stringResource(R.string.settings_save_test))
                         }
                         if (stored.updateUrl != null) {
                             OutlinedButton(onClick = { viewModel.checkForUpdates(stored.id) }, enabled = !checking) {
-                                if (checking) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp) else Text(stringResource(R.string.settings_check_for_updates))
+                                if (checking) ButtonSpinner() else Text(stringResource(R.string.settings_check_for_updates))
                             }
                         }
                         TextButton(onClick = {
                             viewModel.exportConfig(stored.id)?.let { text ->
-                                val clipboardManager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                clipboardManager.setPrimaryClip(ClipData.newPlainText(res.getString(R.string.settings_provider_config), text))
+                                copyToClipboard(context, res.getString(R.string.settings_provider_config), text)
                             }
                             justCopied = true
                         }) { Text(if (justCopied) stringResource(R.string.settings_copied) else stringResource(R.string.settings_export)) }

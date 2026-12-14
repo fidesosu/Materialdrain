@@ -1,5 +1,6 @@
 package tools.senko.materialdrain.hosts
 
+import tools.senko.materialdrain.ui.components.ButtonSpinner
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -338,7 +339,7 @@ private fun MenuHeader(checks: Collection<HostCheck>, onRefresh: () -> Unit) {
         }
         IconButton(onClick = onRefresh, enabled = !checking) {
             if (checking) {
-                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                ButtonSpinner(18.dp)
             } else {
                 Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.app_check_the_hosts_again))
             }

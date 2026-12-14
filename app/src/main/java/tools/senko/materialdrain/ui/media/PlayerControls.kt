@@ -1,5 +1,6 @@
 package tools.senko.materialdrain.ui.media
 
+import androidx.compose.runtime.Stable
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -19,7 +20,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -84,32 +84,50 @@ internal fun SongTitle(song: ShownSong, large: Boolean, modifier: Modifier = Mod
     }
 }
 
+/** Where the finger is on a song's seek bar, null while it isn't dragged: the time beside the bar follows it. */
+@Stable
+internal class SongScrub {
+    var positionMs by mutableStateOf<Long?>(null)
+}
+
+/** The seek bar of a song, in the theme's colours; [onSeek] is asked for where the finger lets go. */
+@Composable
+internal fun SongSeekBar(
+    scrub: SongScrub,
+    positionMs: Long,
+    durationMs: Long,
+    bufferedMs: Long,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    MediaSeekBar(
+        positionMs = positionMs,
+        durationMs = durationMs,
+        bufferedMs = bufferedMs,
+        onSeekStarted = {},
+        onSeekPreview = { scrub.positionMs = it },
+        onSeekFinished = { target ->
+            onSeek(target)
+            scrub.positionMs = null
+        },
+        modifier = modifier,
+        activeColor = MaterialTheme.colorScheme.primary,
+        trackColor = onSurface.copy(alpha = 0.15f),
+        bufferedColor = onSurface.copy(alpha = 0.25f)
+    )
+}
+
 /**
  * The seek bar, with where the song is and how long it is under it; [inline] (the whole screen's), on either side of
  * it instead.
  */
 @Composable
 internal fun SongSeek(state: PlayerUiState, inline: Boolean = false) {
-    var scrubbing by remember { mutableStateOf(false) }
-    var scrubPositionMs by remember { mutableLongStateOf(0L) }
-    val shownPosition = if (scrubbing) scrubPositionMs else state.positionMs
-    val onSurface = MaterialTheme.colorScheme.onSurface
+    val scrub = remember { SongScrub() }
+    val shownPosition = scrub.positionMs ?: state.positionMs
     val bar = @Composable { modifier: Modifier ->
-        MediaSeekBar(
-            positionMs = shownPosition,
-            durationMs = state.durationMs,
-            bufferedMs = state.bufferedMs,
-            onSeekStarted = { scrubbing = true },
-            onSeekPreview = { scrubPositionMs = it },
-            onSeekFinished = { target ->
-                state.seekTo(target)
-                scrubbing = false
-            },
-            modifier = modifier,
-            activeColor = MaterialTheme.colorScheme.primary,
-            trackColor = onSurface.copy(alpha = 0.15f),
-            bufferedColor = onSurface.copy(alpha = 0.25f)
-        )
+        SongSeekBar(scrub, shownPosition, state.durationMs, state.bufferedMs, onSeek = state::seekTo, modifier = modifier)
     }
     val position = @Composable { Text(formatDurationMillis(shownPosition), style = MaterialTheme.typography.labelMedium) }
     val duration = @Composable {

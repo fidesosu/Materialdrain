@@ -1,13 +1,11 @@
 package tools.senko.materialdrain.upload
 
+import tools.senko.materialdrain.util.copyToClipboard
 import androidx.compose.ui.res.pluralStringResource
 import tools.senko.materialdrain.ui.LocalBottomInset
 import tools.senko.materialdrain.ui.theme.AppShapes
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
-import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -407,7 +405,7 @@ private fun UploadResultCard(fileId: String?) {
                 }
             }
             if (fileId != null) {
-                IconButton(onClick = { copyToClipboard(context, pixeldrainLink(fileId), res.getString(R.string.upload_link_copied_to_clipboard)) }) {
+                IconButton(onClick = { copyLinks(context, pixeldrainLink(fileId), res.getString(R.string.upload_link_copied_to_clipboard)) }) {
                     Icon(Icons.Filled.ContentCopy, contentDescription = stringResource(R.string.upload_copy_link), tint = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
             }
@@ -417,9 +415,8 @@ private fun UploadResultCard(fileId: String?) {
 
 private fun pixeldrainLink(fileId: String) = "https://pixeldrain.com/u/$fileId"
 
-private fun copyToClipboard(context: Context, text: String, toastMessage: String) {
-    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.upload_clip_label), text))
+private fun copyLinks(context: Context, text: String, toastMessage: String) {
+    copyToClipboard(context, context.getString(R.string.upload_clip_label), text)
     Toast.makeText(context, toastMessage, Toast.LENGTH_SHORT).show()
 }
 
@@ -458,7 +455,7 @@ private fun QueuedFilesCard(
                 if (doneCount > 0) {
                     TextButton(onClick = {
                         val links = items.mapNotNull { it.fileId }.joinToString("\n") { pixeldrainLink(it) }
-                        copyToClipboard(context, links, res.getString(R.string.upload_links_copied_to_clipboard))
+                        copyLinks(context, links, res.getString(R.string.upload_links_copied_to_clipboard))
                     }) { Text(stringResource(R.string.upload_copy_links)) }
                 }
                 TextButton(onClick = onClear, enabled = !isUploading) { Text(stringResource(R.string.upload_clear)) }
@@ -519,7 +516,7 @@ private fun QueuedFileRow(item: UploadItem, isUploading: Boolean, onRemove: (Int
         }
         val fileId = item.fileId
         if (item.status == UploadItemStatus.DONE && fileId != null) {
-            IconButton(onClick = { copyToClipboard(context, pixeldrainLink(fileId), res.getString(R.string.upload_link_copied_to_clipboard)) }) {
+            IconButton(onClick = { copyLinks(context, pixeldrainLink(fileId), res.getString(R.string.upload_link_copied_to_clipboard)) }) {
                 Icon(Icons.Filled.ContentCopy, contentDescription = stringResource(R.string.upload_copy_link))
             }
         } else if (!isUploading) {

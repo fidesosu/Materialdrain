@@ -1,9 +1,7 @@
 package tools.senko.materialdrain.settings.ui
 
+import tools.senko.materialdrain.ui.components.ButtonSpinner
 import tools.senko.materialdrain.ui.theme.AppShapes
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -527,7 +525,7 @@ private fun SettingsEnvironment.DeviceSection() {
             ApiKeySource.LOGIN -> {
                 AccountRow(Icons.Filled.Smartphone, stringResource(R.string.settings_logged_in_as), authState.loggedInUser.orEmpty(), padded = false) {
                     OutlinedButton(onClick = { authViewModel.logout() }, enabled = !authState.isBusy) {
-                        if (authState.isBusy) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp) else Text(stringResource(R.string.settings_log_out))
+                        if (authState.isBusy) ButtonSpinner(18.dp) else Text(stringResource(R.string.settings_log_out))
                     }
                 }
                 ApiKeySection(showMessages = true)
@@ -604,7 +602,7 @@ fun SettingsEnvironment.LoginSection() {
                 enabled = canSubmit && password.isNotEmpty(),
                 modifier = Modifier.weight(1f)
             ) {
-                if (authState.isBusy) CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp) else Text(stringResource(R.string.settings_log_in))
+                if (authState.isBusy) ButtonSpinner(18.dp) else Text(stringResource(R.string.settings_log_in))
             }
             TextButton(
                 onClick = { authViewModel.login(username, "", "") },
@@ -886,11 +884,6 @@ internal fun formatAccountDate(date: String?, withTime: Boolean = true): String 
     val instant = parseDateTime(date) ?: return date.orEmpty()
     val formatter = if (withTime) DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT) else DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
     return formatter.withZone(java.time.ZoneId.systemDefault()).format(instant)
-}
-
-internal fun copyToClipboard(context: Context, label: String, text: String) {
-    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
 }
 
 // ---- Previews ----

@@ -1,11 +1,11 @@
 package tools.senko.materialdrain.settings.ui
 
+import tools.senko.materialdrain.ui.components.ButtonSpinner
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import tools.senko.materialdrain.ui.icons.automirrored.filled.Label
 import tools.senko.materialdrain.ui.icons.filled.AccountBalanceWallet
-import tools.senko.materialdrain.ui.icons.filled.Add
 import tools.senko.materialdrain.ui.icons.filled.Block
 import tools.senko.materialdrain.ui.icons.filled.Brush
 import tools.senko.materialdrain.ui.icons.filled.CalendarToday
@@ -31,7 +31,6 @@ import tools.senko.materialdrain.ui.icons.filled.Straighten
 import tools.senko.materialdrain.ui.icons.filled.Timer
 import tools.senko.materialdrain.ui.icons.filled.Visibility
 import tools.senko.materialdrain.ui.icons.filled.WorkspacePremium
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -41,8 +40,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import kotlinx.serialization.json.JsonPrimitive
 import tools.senko.materialdrain.provider.pixeldrain.internal.ActivityEvent
 import tools.senko.materialdrain.provider.pixeldrain.internal.Transaction
@@ -52,11 +49,6 @@ import tools.senko.materialdrain.ui.components.TextInputDialog
 import tools.senko.materialdrain.util.formatSize
 import androidx.compose.ui.res.stringResource
 import tools.senko.materialdrain.R
-import androidx.annotation.StringRes
-
-/** A small spinner in a button while what it started runs. */
-@Composable
-private fun ButtonSpinner() = CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
 
 // ---- Profile ----
 
