@@ -24,6 +24,12 @@ import tools.senko.materialdrain.ui.preview.PreviewTheme
 import tools.senko.materialdrain.ui.preview.ThemePreviews
 import androidx.compose.ui.res.stringResource
 import tools.senko.materialdrain.R
+import androidx.compose.foundation.lazy.items
+import tools.senko.materialdrain.ui.icons.filled.Upload
+import androidx.compose.ui.platform.LocalContext
+import tools.senko.materialdrain.filesystem.FilesystemViewModel
+import tools.senko.materialdrain.provider.api.StorageNode
+import tools.senko.materialdrain.filesystem.FilesystemUiState
 
 /**
  * Files shared from another app (or picked with the Upload shortcut), waiting for the screen they go into, whichever
@@ -80,6 +86,76 @@ fun DestinationBar(request: DestinationRequest?) {
             Text(shown.confirmLabel)
         }
     }
+}
+
+/**
+ * The bar of what waits at the bottom of a browser for its place (see DestinationBar), as [BrowserScreen] works it out:
+ * the entries being moved ([pendingMove], into the folder that's open), else the files shared to the app
+ * ([sharedUpload]), into this screen where it takes them; nothing while items are selected, whose bar has the place.
+ */
+@Composable
+internal fun rememberDestinationBar(
+    mode: BrowserMode,
+    selectionMode: Boolean,
+    pendingMove: List<StorageNode>,
+    movedFolders: List<String>,
+    sharedUpload: SharedUpload?,
+    fsState: FilesystemUiState,
+    canUploadFs: Boolean,
+    fsUploadBusy: Boolean,
+    filesystemViewModel: FilesystemViewModel,
+    onUploadFiles: ((List<Uri>) -> Unit)?
+): DestinationRequest? {
+    if (selectionMode) return null
+    val context = LocalContext.current
+    val folderName = fsState.pathSegments.lastOrNull()?.name ?: fsState.hostName
+    if (mode == BrowserMode.FILESYSTEM && pendingMove.isNotEmpty()) {
+        val here = fsState.currentPath.trim('/')
+        val insideMoved = movedFolders.any { here == it || here.startsWith("$it/") }
+        val alreadyHere = pendingMove.all { it.ref.path.trim('/').substringBeforeLast('/', "") == here }
+        val canMoveHere = fsState.canWrite && !fsState.isModifying && !insideMoved && !alreadyHere
+        return DestinationRequest(
+            title = if (pendingMove.size == 1) stringResource(R.string.browser_moving, pendingMove.first().name) else stringResource(R.string.browser_moving_items, pendingMove.size),
+            destination = folderName.takeIf { canMoveHere },
+            unavailable = when {
+                insideMoved -> stringResource(R.string.browser_not_into_a_folder_that)
+                alreadyHere -> stringResource(R.string.browser_already_in_this_folder_open)
+                else -> stringResource(R.string.browser_open_a_folder_that_can)
+            },
+            confirmLabel = stringResource(R.string.browser_move_here),
+            cancelDescription = stringResource(R.string.browser_leave_them_where_they_are),
+            onConfirm = { filesystemViewModel.moveHere() },
+            onCancel = { filesystemViewModel.cancelMove() }
+        )
+    }
+    val shared = sharedUpload ?: return null
+    // Where this screen puts them: the folder that's open, the host's own files; a list takes no files of its own
+    val destination = when (mode) {
+        BrowserMode.FILESYSTEM -> folderName.takeIf { fsState.canWrite && canUploadFs && !fsState.isModifying && !fsUploadBusy }
+        BrowserMode.FILES -> stringResource(R.string.browser_your_files).takeIf { onUploadFiles != null }
+        BrowserMode.LISTS -> null
+    }
+    return DestinationRequest(
+        title = if (shared.count == 1) stringResource(R.string.browser_1_shared_file) else stringResource(R.string.browser_shared_files, shared.count),
+        destination = destination,
+        unavailable = when (mode) {
+            BrowserMode.FILESYSTEM -> stringResource(R.string.browser_open_a_folder_that_can)
+            BrowserMode.FILES -> stringResource(R.string.browser_this_host_takes_no_uploads)
+            BrowserMode.LISTS -> stringResource(R.string.browser_go_to_files_or_a)
+        },
+        confirmLabel = stringResource(R.string.browser_upload_here),
+        cancelDescription = stringResource(R.string.browser_don_t_upload_the_shared),
+        // Only where there's a destination: the button is off elsewhere
+        onConfirm = {
+            when (mode) {
+                BrowserMode.FILESYSTEM -> filesystemViewModel.onFilesPickedForUpload(shared.uris, context)
+                BrowserMode.FILES -> onUploadFiles?.invoke(shared.uris)
+                BrowserMode.LISTS -> Unit
+            }
+            if (destination != null) shared.onSent()
+        },
+        onCancel = shared.onCancel
+    )
 }
 
 // ---- Previews ----

@@ -12,7 +12,6 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import tools.senko.materialdrain.ui.icons.automirrored.filled.DriveFileMove
 import tools.senko.materialdrain.ui.icons.automirrored.filled.PlaylistAdd
@@ -40,7 +39,6 @@ import androidx.compose.runtime.remember
 import android.app.Application
 import androidx.compose.ui.platform.LocalInspectionMode
 import tools.senko.materialdrain.AppContainer
-import tools.senko.materialdrain.files.previewMimeType
 import tools.senko.materialdrain.ui.LocalPlayerSettings
 import tools.senko.materialdrain.ui.icons.filled.QueueMusic
 import tools.senko.materialdrain.ui.media.addToQueue
@@ -76,13 +74,10 @@ import tools.senko.materialdrain.provider.api.ProviderCapability
 import tools.senko.materialdrain.provider.api.StorageNode
 import tools.senko.materialdrain.provider.api.StorageRef
 import tools.senko.materialdrain.settings.AppSettings
-import tools.senko.materialdrain.settings.ListLayout
-import tools.senko.materialdrain.settings.ViewLook
 import tools.senko.materialdrain.ui.icons.filled.CheckBox
 import tools.senko.materialdrain.settings.SEARCH_INDEX_DELETE_WARNING
 import tools.senko.materialdrain.settings.isSearchIndex
 import tools.senko.materialdrain.ui.components.ConfirmDialog
-import tools.senko.materialdrain.filesystem.FilesystemUiState
 import tools.senko.materialdrain.ui.components.TextInputDialog
 import androidx.compose.ui.res.stringResource
 import tools.senko.materialdrain.R
@@ -677,64 +672,9 @@ fun BrowserScreen(
     val currentOnActionsChange by rememberUpdatedState(onActionsChange)
     SideEffect { currentOnActionsChange(screenActions) }
 
-    // The look of what's shown: its own (View in the ⋮ menu at the top), else the Look and feel's (LocalListLook)
-    val shownViewKey = when (mode) {
-        BrowserMode.FILESYSTEM -> "$viewKey:path:${fsState.currentPath.trim('/')}"
-        BrowserMode.LISTS -> openedList?.let { "$viewKey:list:${it.id}" } ?: "$viewKey:lists"
-        BrowserMode.FILES -> viewKey
-    }
-    val viewLooks by appSettings.viewLooks.collectAsState()
-    val ownLook = viewLooks[shownViewKey]
-    // The nearest folder above this one whose look is for its subfolders too (see ViewLook.subfolders): this one has that
-    // look where it has none of its own, over the Look and feel's
-    val inheritedPath = if (mode != BrowserMode.FILESYSTEM) null else {
-        generateSequence(fsState.currentPath.trim('/')) { path -> if (path.isEmpty()) null else path.substringBeforeLast('/', "") }
-            .drop(1)
-            .firstOrNull { viewLooks["$viewKey:path:$it"]?.subfolders == true }
-    }
-    val inheritedLook = inheritedPath?.let { viewLooks["$viewKey:path:$it"] }
-    val defaultLook = LocalListLook.current
-    val defaultLayout = if (defaultLook.grid) ListLayout.GRID else ListLayout.LIST
-    val fallbackLayout = inheritedLook?.layout ?: defaultLayout
-    val fallbackCompact = inheritedLook?.compact ?: defaultLook.compact
-    val listLayout = ownLook?.layout ?: fallbackLayout
-    // Smart: a grid for what's mostly pictures and videos, rows for the rest
-    val smartGrid = remember(entries) { smartLayoutIsGrid(entries) }
-    val look = defaultLook.copy(
-        grid = when (listLayout) {
-            ListLayout.GRID -> true
-            ListLayout.LIST -> false
-            ListLayout.SMART -> smartGrid
-        },
-        compact = ownLook?.compact ?: fallbackCompact
-    )
-    val viewChoice = ViewChoice(
-        grid = look.grid,
-        compact = look.compact,
-        custom = ownLook != null,
-        defaultLabel = when {
-            fallbackLayout == ListLayout.SMART -> stringResource(R.string.browser_smart)
-            fallbackLayout == ListLayout.GRID -> stringResource(R.string.browser_grid)
-            fallbackCompact -> stringResource(R.string.browser_compact_rows)
-            else -> stringResource(R.string.browser_list)
-        },
-        onLayout = { layout -> appSettings.setViewLook(shownViewKey, (ownLook ?: ViewLook()).copy(layout = layout)) },
-        onCompact = { compact -> appSettings.setViewLook(shownViewKey, (ownLook ?: ViewLook()).copy(compact = compact)) },
-        onReset = { appSettings.setViewLook(shownViewKey, null) },
-        subfolders = if (mode == BrowserMode.FILESYSTEM) ownLook?.subfolders == true else null,
-        // Turned on, the look shown becomes this folder's own, for its subfolders too, whichever it had it from
-        onSubfolders = { on ->
-            appSettings.setViewLook(
-                shownViewKey,
-                if (on) ViewLook(listLayout, look.compact, subfolders = true)
-                else ownLook?.copy(subfolders = false)
-            )
-        },
-        inheritedFrom = inheritedPath?.let { path -> if (path.isEmpty()) res.getString(R.string.browser_the_top_folder) else path.substringAfterLast('/') },
-        smart = listLayout == ListLayout.SMART
-    )
+    val browserLook = rememberBrowserLook(mode, viewKey, fsState.currentPath, openedList, entries, appSettings)
     val currentOnViewChange by rememberUpdatedState(onViewChange)
-    SideEffect { currentOnViewChange(viewChoice) }
+    SideEffect { currentOnViewChange(browserLook.choice) }
 
     // The bar of what waits for its place here (entries being moved, shared files), see rememberDestinationBar; with the
     // selection's, what App.kt lifts the button and the snackbars over
@@ -745,7 +685,7 @@ fun BrowserScreen(
     val bottomBarShown = selectionMode || destinationBar != null
     LaunchedEffect(bottomBarShown) { onBottomBarChange(bottomBarShown) }
     DisposableEffect(Unit) { onDispose { onBottomBarChange(false) } }
-    CompositionLocalProvider(LocalListLook provides look) {
+    CompositionLocalProvider(LocalListLook provides browserLook.look) {
     BrowserContent(
         mode = mode,
         entries = entries,
@@ -859,76 +799,6 @@ fun BrowserScreen(
 }
 
 /**
- * The bar of what waits at the bottom of a browser for its place (see DestinationBar), as [BrowserScreen] works it out:
- * the entries being moved ([pendingMove], into the folder that's open), else the files shared to the app
- * ([sharedUpload]), into this screen where it takes them; nothing while items are selected, whose bar has the place.
- */
-@Composable
-private fun rememberDestinationBar(
-    mode: BrowserMode,
-    selectionMode: Boolean,
-    pendingMove: List<StorageNode>,
-    movedFolders: List<String>,
-    sharedUpload: SharedUpload?,
-    fsState: FilesystemUiState,
-    canUploadFs: Boolean,
-    fsUploadBusy: Boolean,
-    filesystemViewModel: FilesystemViewModel,
-    onUploadFiles: ((List<Uri>) -> Unit)?
-): DestinationRequest? {
-    if (selectionMode) return null
-    val context = LocalContext.current
-    val folderName = fsState.pathSegments.lastOrNull()?.name ?: fsState.hostName
-    if (mode == BrowserMode.FILESYSTEM && pendingMove.isNotEmpty()) {
-        val here = fsState.currentPath.trim('/')
-        val insideMoved = movedFolders.any { here == it || here.startsWith("$it/") }
-        val alreadyHere = pendingMove.all { it.ref.path.trim('/').substringBeforeLast('/', "") == here }
-        val canMoveHere = fsState.canWrite && !fsState.isModifying && !insideMoved && !alreadyHere
-        return DestinationRequest(
-            title = if (pendingMove.size == 1) stringResource(R.string.browser_moving, pendingMove.first().name) else stringResource(R.string.browser_moving_items, pendingMove.size),
-            destination = folderName.takeIf { canMoveHere },
-            unavailable = when {
-                insideMoved -> stringResource(R.string.browser_not_into_a_folder_that)
-                alreadyHere -> stringResource(R.string.browser_already_in_this_folder_open)
-                else -> stringResource(R.string.browser_open_a_folder_that_can)
-            },
-            confirmLabel = stringResource(R.string.browser_move_here),
-            cancelDescription = stringResource(R.string.browser_leave_them_where_they_are),
-            onConfirm = { filesystemViewModel.moveHere() },
-            onCancel = { filesystemViewModel.cancelMove() }
-        )
-    }
-    val shared = sharedUpload ?: return null
-    // Where this screen puts them: the folder that's open, the host's own files; a list takes no files of its own
-    val destination = when (mode) {
-        BrowserMode.FILESYSTEM -> folderName.takeIf { fsState.canWrite && canUploadFs && !fsState.isModifying && !fsUploadBusy }
-        BrowserMode.FILES -> stringResource(R.string.browser_your_files).takeIf { onUploadFiles != null }
-        BrowserMode.LISTS -> null
-    }
-    return DestinationRequest(
-        title = if (shared.count == 1) stringResource(R.string.browser_1_shared_file) else stringResource(R.string.browser_shared_files, shared.count),
-        destination = destination,
-        unavailable = when (mode) {
-            BrowserMode.FILESYSTEM -> stringResource(R.string.browser_open_a_folder_that_can)
-            BrowserMode.FILES -> stringResource(R.string.browser_this_host_takes_no_uploads)
-            BrowserMode.LISTS -> stringResource(R.string.browser_go_to_files_or_a)
-        },
-        confirmLabel = stringResource(R.string.browser_upload_here),
-        cancelDescription = stringResource(R.string.browser_don_t_upload_the_shared),
-        // Only where there's a destination: the button is off elsewhere
-        onConfirm = {
-            when (mode) {
-                BrowserMode.FILESYSTEM -> filesystemViewModel.onFilesPickedForUpload(shared.uris, context)
-                BrowserMode.FILES -> onUploadFiles?.invoke(shared.uris)
-                BrowserMode.LISTS -> Unit
-            }
-            if (destination != null) shared.onSent()
-        },
-        onCancel = shared.onCancel
-    )
-}
-
-/**
  * Where an archive opened as a folder came from: the tab, or a list of it ([parents], in the path over the archive), and
  * what going back from its top does ([onBack]).
  */
@@ -962,18 +832,6 @@ class BrowserRowActions(
     /** Puts a song at the end of the background player's queue; null while songs don't play in the background. */
     val addToQueue: ((StorageNode) -> Unit)? = null
 )
-
-/**
- * What the Smart layout picks for [entries] (see ListLayout.SMART): the grid where more than half of the files are
- * pictures or videos, which are seen by their pictures; rows for the rest (songs, documents, archives), which are told
- * apart by their names, and for a folder of only folders.
- */
-private fun smartLayoutIsGrid(entries: List<StorageNode>): Boolean {
-    val files = entries.filter { !it.isDirectory }
-    if (files.isEmpty()) return false
-    val visual = files.count { node -> node.previewMimeType()?.let { it.startsWith("image/") || it.startsWith("video/") } == true }
-    return visual * 2 > files.size
-}
 
 /** "Download" for the selection bar, as each file on its own or all in one zip, chosen in a menu of the two. */
 private fun downloadChoices(res: Resources, enabled: Boolean, onDownload: (DownloadStyle) -> Unit) = SelectionAction(
