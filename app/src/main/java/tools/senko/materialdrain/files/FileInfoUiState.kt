@@ -54,10 +54,6 @@ data class FileInfoUiState(
     val apiKeyMissingError: Boolean = false,
     val apiKey: String = "", // Exposed API Key, only the built-in Pixeldrain uses it
 
-    // Filtering state
-    val filterQuery: String = "",
-    val showFilterInput: Boolean = false,
-
     // What's in the archive shown in the file details, see loadArchive
     val archive: ArchiveSummary? = null,
 
@@ -69,9 +65,6 @@ data class FileInfoUiState(
 
     // The copy of a picture, song or video inside an archive, which its preview shows, see fetchArchiveMedia
     val archiveMedia: FileCopyState? = null,
-
-    // Scroll state preservation
-    val shouldPreserveScrollPosition: Boolean = false,
 
     // An action on several files at once (delete, add to filesystem, create list) is running; its outcome goes to the
     // snackbar, as does the outcome of a download (see UiMessages)

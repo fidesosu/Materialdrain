@@ -22,19 +22,11 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
-import java.io.ByteArrayInputStream
 
 private const val TAG_CORE_API = "PIXEL_API_SERVICE"
 
 /** General pixeldrain API: /file and /list endpoints. */
 interface PixeldrainCoreApi {
-
-    suspend fun uploadFile(
-        apiKey: String,
-        fileName: String,
-        fileBytes: ByteArray,
-        onProgress: (bytesSent: Long, totalBytes: Long?) -> Unit
-    ): FileUploadResponse
 
     suspend fun uploadFileFromUri(
         apiKey: String,
@@ -54,8 +46,6 @@ interface PixeldrainCoreApi {
         onProgress: (bytesRead: Long, totalBytes: Long?) -> Unit
     ): ApiResponse<Long>
 
-    suspend fun getFileContentAsText(fileId: String): ApiResponse<String>
-
     suspend fun deleteFile(apiKey: String, fileId: String): ApiResponse<FileUploadResponse>
 
     suspend fun getList(listId: String, apiKey: String?): ApiResponse<ListInfoResponse>
@@ -74,21 +64,6 @@ interface PixeldrainCoreApi {
 }
 
 class PixeldrainCoreApiImpl(private val http: PixeldrainHttpClient) : PixeldrainCoreApi {
-
-    override suspend fun uploadFile(
-        apiKey: String,
-        fileName: String,
-        fileBytes: ByteArray,
-        onProgress: (bytesSent: Long, totalBytes: Long?) -> Unit
-    ): FileUploadResponse {
-        val body = StreamingRequestBody(
-            mediaType = ContentType.Application.OctetStream.toString(),
-            length = fileBytes.size.toLong(),
-            openStream = { ByteArrayInputStream(fileBytes) },
-            onProgress = { sent -> onProgress(sent, fileBytes.size.toLong()) }
-        )
-        return putFile(apiKey, fileName, body, "network_exception_upload_bytearray")
-    }
 
     override suspend fun uploadFileFromUri(
         apiKey: String,
@@ -175,31 +150,6 @@ class PixeldrainCoreApiImpl(private val http: PixeldrainHttpClient) : Pixeldrain
             .get()
             .build()
         return http.downloadToStream(request, outputStream, onProgress)
-    }
-
-    override suspend fun getFileContentAsText(fileId: String): ApiResponse<String> {
-        if (fileId.isBlank()) {
-            return ApiResponse.Error(FileUploadResponse(success = false, value = "file_id_missing", message = "File ID is required to get file content."))
-        }
-        return try {
-            http.ktor.prepareGet {
-                url {
-                    protocol = URLProtocol.HTTPS
-                    host = PIXELDRAIN_HOST
-                    path("api/file", fileId)
-                }
-            }.execute { response: HttpResponse ->
-                if (response.status == HttpStatusCode.OK) {
-                    ApiResponse.Success(response.body<String>())
-                } else {
-                    ApiResponse.Error(http.parseError(response, "get_content_failed_status"))
-                }
-            }
-        } catch (e: Exception) {
-            Log.e(TAG_CORE_API, "Exception during GET file content as text: ${e.message}", e)
-            val errorMsg = e.message ?: "Couldn't reach Pixeldrain."
-            ApiResponse.Error(FileUploadResponse(success = false, value = "network_exception_get_content", message = errorMsg))
-        }
     }
 
     override suspend fun deleteFile(apiKey: String, fileId: String): ApiResponse<FileUploadResponse> {

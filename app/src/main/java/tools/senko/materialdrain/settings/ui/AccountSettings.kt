@@ -4,7 +4,6 @@ import tools.senko.materialdrain.ui.theme.AppShapes
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
-import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -887,11 +886,6 @@ internal fun formatAccountDate(date: String?, withTime: Boolean = true): String 
     val instant = parseDateTime(date) ?: return date.orEmpty()
     val formatter = if (withTime) DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT) else DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)
     return formatter.withZone(java.time.ZoneId.systemDefault()).format(instant)
-}
-
-/** "3 days ago"; null when the date can't be read. */
-internal fun relativeAccountTime(date: String?): String? = parseDateTime(date)?.let {
-    DateUtils.getRelativeTimeSpanString(it.toEpochMilli(), System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
 }
 
 internal fun copyToClipboard(context: Context, label: String, text: String) {

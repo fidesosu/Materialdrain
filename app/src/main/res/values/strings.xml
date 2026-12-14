@@ -32,7 +32,6 @@
     <string name="app_no_api_key_yet">No API key yet</string>
     <string name="app_no_files">No files.</string>
     <string name="app_no_lists_found">No lists found.</string>
-    <string name="app_no_matches_for">No matches for \"%1$s\"</string>
     <string name="app_no_sign_in_needed">No sign-in needed</string>
     <string name="app_not_checked_yet">Not checked yet</string>
     <string name="app_not_reachable">Not reachable</string>

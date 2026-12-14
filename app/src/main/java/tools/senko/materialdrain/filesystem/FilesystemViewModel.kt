@@ -32,8 +32,7 @@ import java.util.concurrent.ConcurrentHashMap
 import tools.senko.materialdrain.ContentChanges
 import tools.senko.materialdrain.UiMessages
 import tools.senko.materialdrain.auth.SessionManager
-import tools.senko.materialdrain.files.filteredAndSortedOf
-import tools.senko.materialdrain.provider.PIXELDRAIN_PROVIDER_ID
+import tools.senko.materialdrain.files.sortedOf
 import tools.senko.materialdrain.provider.ProviderConfigStore
 import tools.senko.materialdrain.provider.ProviderRegistry
 import tools.senko.materialdrain.provider.api.ApiResponse
@@ -61,7 +60,6 @@ private const val TAG_FS_VM = "FilesystemViewModel"
 private const val TREE_INDEX_PARALLEL_LISTINGS = 4
 /** How often the folder tree index shows what it has found so far while it's still going. */
 private const val TREE_INDEX_PUBLISH_MS = 250L
-const val FILESYSTEM_ROOT_PATH = "me"
 
 data class FilesystemUiState(
     val hostName: String = "",
@@ -86,10 +84,7 @@ data class FilesystemUiState(
     val pendingUpload: PendingFilesystemUpload? = null, // Waiting for the user to confirm overwriting existing files
 
     // The pixeldrain search index is useless to nearly everyone, hidden unless the user turns that off in the settings
-    val hideSearchIndex: Boolean = true,
-
-    // Filtering state; reset whenever the folder changes
-    val filterQuery: String = ""
+    val hideSearchIndex: Boolean = true
 ) {
     /**
      * [children] without the entries which are hidden by the settings. Computed once per state, so the screen gets the same
@@ -322,23 +317,18 @@ class FilesystemViewModel(
             contentChanges.changes.collect { if (shown) refreshCurrentPath() else pendingRefresh = true }
         }
 
-        // Recomputes displayedChildren whenever the folder's contents, the filter, or the shared sorting changes
+        // Recomputes displayedChildren whenever the folder's contents or the shared sorting changes
         viewModelScope.launch {
-            filteredAndSortedOf(
+            sortedOf(
                 uiState.map { it.currentPath to it.visibleChildren },
-                uiState.map { it.filterQuery },
                 appSettings.sortField,
                 appSettings.sortAscending,
                 directoriesFirst = appSettings.foldersFirst
-            ).collect { (path, sortedAndFiltered) ->
-                _displayedChildren.value = sortedAndFiltered
+            ).collect { (path, sorted) ->
+                _displayedChildren.value = sorted
                 _displayedPath.value = path
             }
         }
-    }
-
-    fun onFilterQueryChanged(query: String) {
-        _uiState.update { it.copy(filterQuery = query) }
     }
 
     /** The host of this tab (see [bind]), which need not be the active one. */
@@ -452,9 +442,7 @@ class FilesystemViewModel(
                 children = known?.children.orEmpty(),
                 // As the folder left until it's listed, but for an archive, where nothing can be changed
                 canWrite = known?.canWrite ?: (it.canWrite && !inArchive),
-                canDelete = known?.canDelete ?: (it.canDelete && !inArchive),
-                // A filter from the folder just left doesn't carry over into this one
-                filterQuery = ""
+                canDelete = known?.canDelete ?: (it.canDelete && !inArchive)
             )
         }
         // A folder opened while another was still being listed: that one's listing would be of no use any more
@@ -478,9 +466,7 @@ class FilesystemViewModel(
                             canWrite = response.data.canWrite,
                             canDelete = response.data.canDelete,
                             canImport = provider.kind == ProviderKind.PIXELDRAIN,
-                            errorMessage = null,
-                            // A filter from the folder just left doesn't carry over into this one
-                            filterQuery = ""
+                            errorMessage = null
                         )
                     }
                 }

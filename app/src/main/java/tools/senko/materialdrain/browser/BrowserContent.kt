@@ -24,7 +24,6 @@ import tools.senko.materialdrain.ui.icons.filled.SelectAll
 import tools.senko.materialdrain.ui.components.PlaceholderList
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -98,7 +97,6 @@ fun BrowserContent(
     onRetry: () -> Unit,
     errorMessage: String?,
     keyMissing: Boolean,
-    filterQuery: String,
     onCancelTransfer: (() -> Unit)?,
     pathSegments: List<PathSegment>,
     onPathSegmentClick: (PathSegment) -> Unit,
@@ -271,7 +269,7 @@ fun BrowserContent(
                     }
                 }
                 PageBody.EMPTY -> PullableFill {
-                    CenteredTextMessage(emptyText(mode, openedList != null, filterQuery))
+                    CenteredTextMessage(emptyText(mode, openedList != null))
                 }
                 PageBody.LIST -> BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     // One entry, as a row or as a tile of the grid (Look and feel)
@@ -380,8 +378,7 @@ private fun PullableFill(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun emptyText(mode: BrowserMode, inList: Boolean, filter: String): String = when {
-    filter.isNotBlank() -> stringResource(R.string.app_no_matches_for, filter)
+private fun emptyText(mode: BrowserMode, inList: Boolean): String = when {
     mode == BrowserMode.LISTS && !inList -> stringResource(R.string.app_no_lists_found)
     mode == BrowserMode.LISTS -> stringResource(R.string.app_this_list_has_no_files)
     mode == BrowserMode.FILES -> stringResource(R.string.app_no_files)
@@ -464,7 +461,6 @@ internal fun SampleBrowserContent(
         onRetry = {},
         errorMessage = errorMessage,
         keyMissing = keyMissing,
-        filterQuery = "",
         onCancelTransfer = if (uploadStatus != null) ({}) else null,
         pathSegments = if (mode == BrowserMode.LISTS) listPath(stringResource(R.string.screen_lists), openedList)
         else listOf("me", "Holiday photos").runningReduce { a, b -> "$a/$b" }.map { PathSegment(it.substringAfterLast('/'), it) },

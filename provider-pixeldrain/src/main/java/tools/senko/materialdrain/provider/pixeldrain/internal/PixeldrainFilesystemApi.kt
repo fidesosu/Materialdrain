@@ -73,9 +73,6 @@ interface PixeldrainFilesystemApi {
 
     /** POST action import: copies files from the pixeldrain file list into the directory at [fsPath]. */
     suspend fun importFiles(apiKey: String, fsPath: String, sourceFileIds: List<String>): ApiResponse<FileUploadResponse>
-
-    /** POST action update: changes node metadata, only the given [properties] are sent. */
-    suspend fun updateNode(apiKey: String, fsPath: String, properties: Map<String, String>): ApiResponse<FileUploadResponse>
 }
 
 class PixeldrainFilesystemApiImpl(private val http: PixeldrainHttpClient) : PixeldrainFilesystemApi {
@@ -242,13 +239,6 @@ class PixeldrainFilesystemApiImpl(private val http: PixeldrainHttpClient) : Pixe
             successMessage = "Files imported.", actionName = "import"
         )
     }
-
-    override suspend fun updateNode(apiKey: String, fsPath: String, properties: Map<String, String>): ApiResponse<FileUploadResponse> =
-        postAction(
-            apiKey, fsPath,
-            listOf("action" to "update") + properties.map { it.key to it.value },
-            successMessage = "Item updated.", actionName = "update"
-        )
 
     private suspend fun postAction(
         apiKey: String,

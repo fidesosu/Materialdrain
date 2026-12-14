@@ -178,12 +178,11 @@ fun BrowserScreen(
     val foldersFirst by appSettings.foldersFirst.collectAsState()
 
     // A folder just opened, before its files come back sorted (a moment later, off the main thread): sorted here at once,
-    // so the screen goes to it with the path instead of the folder left staying a moment longer. Opening one clears the
-    // filter, so there's nothing to filter
+    // so the screen goes to it with the path instead of the folder left staying a moment longer.
     // Also while a folder's listing has come but not yet sorted (its files still the empty ones it had while it loaded),
     // which would otherwise show it as empty for a moment
     val fsCaughtUp = fsDisplayedPath == fsState.currentPath &&
-        !(fsDisplayedChildren.isEmpty() && fsState.visibleChildren.isNotEmpty() && fsState.filterQuery.isEmpty())
+        !(fsDisplayedChildren.isEmpty() && fsState.visibleChildren.isNotEmpty())
     val fsJustOpened = remember(fsCaughtUp, fsState.currentPath, fsState.visibleChildren, sortField, sortAscending, foldersFirst) {
         if (fsCaughtUp) null else fsState.visibleChildren.sortedWith(fileComparator(sortField, sortAscending, foldersFirst))
     }
@@ -195,12 +194,6 @@ fun BrowserScreen(
         BrowserMode.FILESYSTEM -> fsJustOpened ?: fsDisplayedChildren
         BrowserMode.FILES -> displayedFiles
         BrowserMode.LISTS -> if (openedList == null) listFolders else listDisplayedFiles
-    }
-    // The filter query of whichever list this mode shows, for the empty-state message
-    val activeFilterQuery = when (mode) {
-        BrowserMode.FILESYSTEM -> fsState.filterQuery
-        BrowserMode.FILES -> fileState.filterQuery
-        BrowserMode.LISTS -> listState.listFilterQuery
     }
     val isLoading = when (mode) {
         BrowserMode.FILESYSTEM -> fsState.isLoading
@@ -770,7 +763,6 @@ fun BrowserScreen(
         onRetry = triggerRefresh,
         errorMessage = errorMessage,
         keyMissing = keyMissing,
-        filterQuery = activeFilterQuery,
         // What stops the transfer the bar above this screen shows (see App.kt's TransferBarSlot): the filesystem's upload
         // there, else the downloads. Offered as a Cancel card next to the sorting
         onCancelTransfer = when {

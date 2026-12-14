@@ -151,16 +151,13 @@ class FileInfoViewModel(
             appSettings.freshStartAt.drop(1).collect { if (_uiState.value.fileInfo != null || _uiState.value.isLoadingFileInfo) clearFileInfoDisplay() }
         }
 
-        // Recomputes displayedFiles whenever the list, the shared sorting, or the filter changes
+        // Recomputes displayedFiles whenever the list or the shared sorting changes
         viewModelScope.launch {
-            filteredAndSorted(
+            sorted(
                 uiState.map { it.userFilesList },
-                uiState.map { it.filterQuery },
                 appSettings.sortField,
                 appSettings.sortAscending
-            ).collect { sortedAndFiltered ->
-                _displayedFiles.value = sortedAndFiltered
-            }
+            ).collect { _displayedFiles.value = it }
         }
     }
 
@@ -823,10 +820,6 @@ class FileInfoViewModel(
 
     fun clearUserFilesError() { _uiState.update { it.copy(userFilesListErrorMessage = null, apiKeyMissingError = false) } }
 
-    fun onFilterQueryChanged(newQuery: String) { _uiState.update { it.copy(filterQuery = newQuery) } }
-    fun toggleFilterInput() { _uiState.update { it.copy(showFilterInput = !it.showFilterInput) } }
-    fun setFilterInputVisible(isVisible: Boolean) { _uiState.update { it.copy(showFilterInput = isVisible) } }
-
     fun initiateDeleteFile(node: StorageNode) {
         _uiState.update { it.copy(initiateDeleteFile = true, fileIdToDelete = node.key, nodeToDelete = node) }
     }
@@ -1176,9 +1169,5 @@ class FileInfoViewModel(
             )
             else -> finishBulkOperation(message(""))
         }
-    }
-
-    fun setPreserveScrollPosition(preserve: Boolean) {
-        _uiState.update { it.copy(shouldPreserveScrollPosition = preserve) }
     }
 }

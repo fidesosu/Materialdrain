@@ -73,37 +73,6 @@ private fun FilesystemEntry.toStorageNode(): StorageNode = StorageNode(
     } else null
 )
 
-/** The file-info model the detail card and downloads use, rebuilt from a Pixeldrain node. Null for folders. */
-fun StorageNode.toPixeldrainFileInfo(): FileInfoResponse? {
-    if (isDirectory) return null
-    val details = richDetails as? PixeldrainRichDetails
-    return FileInfoResponse(
-        id = details?.fileId ?: ref.id ?: ref.path,
-        name = name,
-        size = size ?: 0L,
-        views = details?.views,
-        bandwidthUsed = details?.bandwidthUsed,
-        bandwidthUsedPaid = details?.bandwidthUsedPaid,
-        downloads = details?.downloads,
-        dateUpload = createdAt.orEmpty(),
-        dateLastView = details?.dateLastView,
-        mimeType = mimeType,
-        thumbnailHref = details?.thumbnailHref,
-        hashSha256 = details?.sha256,
-        canEdit = details?.canEdit,
-        deleteAfterDate = details?.deleteAfterDate,
-        deleteAfterDownloads = details?.deleteAfterDownloads,
-        availability = details?.availability,
-        availabilityMessage = details?.availabilityMessage,
-        abuseType = details?.abuseType,
-        abuseReporterName = details?.abuseReporterName,
-        canDownload = details?.canDownload,
-        showAds = details?.showAds,
-        allowVideoPlayer = details?.allowVideoPlayer,
-        downloadSpeedLimit = details?.downloadSpeedLimit
-    )
-}
-
 private fun FileInfoResponse.toStorageNode(): StorageNode = StorageNode(
     ref = StorageRef(id = id),
     name = name,

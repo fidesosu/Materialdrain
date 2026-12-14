@@ -534,7 +534,6 @@ fun MaterialdrainScreen() {
     PredictiveBackHandler(enabled = currentScreen == Screen.FileDetail) { progress ->
         try {
             progress.collect { event -> detailsBackProgress = event.progress }
-            fileInfoViewModel.setPreserveScrollPosition(previousScreen == Screen.Files)
             navigateTo(previousScreen)
         } catch (e: CancellationException) {
             detailsBackProgress = 0f
@@ -558,17 +557,13 @@ fun MaterialdrainScreen() {
         Log.d("App", "currentScreen changed to: ${currentScreen.name}")
         // The next visit of the settings starts at the list of categories
         if (currentScreen != Screen.Settings) settingsCategoryId = null
-        when (currentScreen) {
-            Screen.FileDetail -> fileInfoViewModel.setFilterInputVisible(false)
-            else -> {
-                fileInfoViewModel.clearUserFilesError()
-                fileInfoViewModel.clearApiKeyMissingError()
-                fileInfoViewModel.setFilterInputVisible(false)
-                // Once the details have slid out: until then they still show the file, instead of "File details not
-                // available" with its previews gone. Going back into the details before that cancels it
-                delay(PAGE_TRANSITION_MS.toLong())
-                fileInfoViewModel.clearFileInfoDisplay()
-            }
+        if (currentScreen != Screen.FileDetail) {
+            fileInfoViewModel.clearUserFilesError()
+            fileInfoViewModel.clearApiKeyMissingError()
+            // Once the details have slid out: until then they still show the file, instead of "File details not
+            // available" with its previews gone. Going back into the details before that cancels it
+            delay(PAGE_TRANSITION_MS.toLong())
+            fileInfoViewModel.clearFileInfoDisplay()
         }
     }
 
@@ -631,7 +626,6 @@ fun MaterialdrainScreen() {
     LaunchedEffect(fileInfoViewModel) {
         fileInfoViewModel.fileDeleted.collect {
             if (currentScreen == Screen.FileDetail) {
-                fileInfoViewModel.setPreserveScrollPosition(previousScreen == Screen.Files)
                 navigateTo(previousScreen)
             }
         }
@@ -751,7 +745,6 @@ fun MaterialdrainScreen() {
                         onBack = {
                             when (currentScreen) {
                                 Screen.FileDetail -> {
-                                    fileInfoViewModel.setPreserveScrollPosition(previousScreen == Screen.Files)
                                     navigateTo(previousScreen)
                                 }
                                 // Back leaves a category first, then the settings
