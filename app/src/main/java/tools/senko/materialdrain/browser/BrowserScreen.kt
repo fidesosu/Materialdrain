@@ -43,11 +43,9 @@ import kotlinx.coroutines.launch
 import tools.senko.materialdrain.files.FilesViewModel
 import tools.senko.materialdrain.files.SelectionAction
 import tools.senko.materialdrain.files.key
-import tools.senko.materialdrain.files.fileComparator
 import tools.senko.materialdrain.filesystem.FilesystemUploadProgress
 import tools.senko.materialdrain.filesystem.FilesystemViewModel
 import tools.senko.materialdrain.lists.ListViewModel
-import tools.senko.materialdrain.provider.api.FileList
 import tools.senko.materialdrain.provider.api.ProviderCapability
 import tools.senko.materialdrain.provider.api.StorageNode
 import tools.senko.materialdrain.provider.api.StorageRef
@@ -60,9 +58,6 @@ private const val LOADING_START_GRACE_MS = 1500L
 
 /** Which of the three views of the account the browser shows; the screen is the same for each, only what it lists and offers differs. */
 enum class BrowserMode { FILES, LISTS, FILESYSTEM }
-
-/** A list shown as a folder: opening it shows the files in it. */
-private fun FileList.asFolder(): StorageNode = StorageNode(ref = StorageRef(id = id), name = title, isDirectory = true)
 
 /**
  * The one screen behind the Files, Lists and Filesystem tabs. What the config provides decides which tabs exist (see
@@ -125,12 +120,8 @@ fun BrowserScreen(
     // The app's texts, for those its callbacks show
     val res = LocalResources.current
     val fsState by filesystemViewModel.uiState.collectAsState()
-    val fsDisplayedChildren by filesystemViewModel.displayedChildren.collectAsState()
-    val fsDisplayedPath by filesystemViewModel.displayedPath.collectAsState()
     val fileState by filesViewModel.uiState.collectAsState()
-    val displayedFiles by filesViewModel.displayedFiles.collectAsState()
     val listState by listViewModel.uiState.collectAsState()
-    val listDisplayedFiles by listViewModel.displayedListFiles.collectAsState()
     val openedList = listState.openedList.takeIf { mode == BrowserMode.LISTS }
     val context = LocalContext.current
     // Only whether a transfer runs (and which file an upload is on), not each of its progress ticks: those would redraw the
@@ -140,70 +131,8 @@ fun BrowserScreen(
     val fsUploadProgress = filesystemViewModel.uploadProgress.collectAsState()
     val fsUploadStatus by remember(filesystemViewModel) { derivedStateOf { fsUploadProgress.value?.statusLine(res) } }
 
-    // The sort order: shared by every sortable list in the app (see AppSettings.sortField)
-    val sortField by appSettings.sortField.collectAsState()
-    val sortAscending by appSettings.sortAscending.collectAsState()
-    val foldersFirst by appSettings.foldersFirst.collectAsState()
-
-    // A folder just opened, before its files come back sorted (a moment later, off the main thread): sorted here at once,
-    // so the screen goes to it with the path instead of the folder left staying a moment longer.
-    // Also while a folder's listing has come but not yet sorted (its files still the empty ones it had while it loaded),
-    // which would otherwise show it as empty for a moment
-    val fsCaughtUp = fsDisplayedPath == fsState.currentPath &&
-        !(fsDisplayedChildren.isEmpty() && fsState.visibleChildren.isNotEmpty())
-    val fsJustOpened = remember(fsCaughtUp, fsState.currentPath, fsState.visibleChildren, sortField, sortAscending, foldersFirst) {
-        if (fsCaughtUp) null else fsState.visibleChildren.sortedWith(fileComparator(sortField, sortAscending, foldersFirst))
-    }
-
-    // The lists as folders, sorted again only when the lists change
-    val listFolders = remember(listState.lists) { listState.lists.sortedBy { it.title.lowercase() }.map { it.asFolder() } }
-    // What this mode lists, and how it loads and fails
-    val entries: List<StorageNode> = when (mode) {
-        BrowserMode.FILESYSTEM -> fsJustOpened ?: fsDisplayedChildren
-        BrowserMode.FILES -> displayedFiles
-        BrowserMode.LISTS -> if (openedList == null) listFolders else listDisplayedFiles
-    }
-    val isLoading = when (mode) {
-        BrowserMode.FILESYSTEM -> fsState.isLoading
-        BrowserMode.FILES -> fileState.isLoadingUserFiles
-        BrowserMode.LISTS -> if (openedList == null) listState.isLoading else listState.isLoadingListFiles
-    }
-    val errorMessage = when (mode) {
-        BrowserMode.FILESYSTEM -> fsState.errorMessage
-        BrowserMode.FILES -> fileState.userFilesListErrorMessage
-        BrowserMode.LISTS -> if (openedList == null) listState.errorMessage else listState.listFilesErrorMessage
-    }
-    val keyMissing = when (mode) {
-        BrowserMode.FILESYSTEM -> fsState.apiKeyMissingError
-        BrowserMode.FILES -> fileState.apiKeyMissingError
-        BrowserMode.LISTS -> listState.apiKeyMissingError
-    }
-    val refresh: () -> Unit = when (mode) {
-        BrowserMode.FILESYSTEM -> { { filesystemViewModel.refreshCurrentPath() } }
-        // What a search everywhere has kept of them is as old
-        BrowserMode.FILES -> { { globalSearch?.forget(filesViewModel.activeHostId); filesViewModel.fetchUserFiles() } }
-        BrowserMode.LISTS -> {
-            {
-                globalSearch?.forget(filesViewModel.activeHostId)
-                if (openedList == null) listViewModel.fetchUserLists() else listViewModel.refreshOpenedList()
-            }
-        }
-    }
-    // What the body shows (a folder, a list, the lists, the files) and how deep it is, for the slide between them: into a
-    // folder from the right, back up from the left (see BrowserContent)
-    val pageKey = when (mode) {
-        BrowserMode.FILESYSTEM -> "folder:" + fsState.currentPath.trim('/')
-        BrowserMode.LISTS -> "list:" + openedList?.id.orEmpty()
-        BrowserMode.FILES -> "files"
-    }
-    val pageDepth = when (mode) {
-        BrowserMode.FILESYSTEM -> fsState.pathSegments.size
-        BrowserMode.LISTS -> if (openedList != null) 1 else 0
-        BrowserMode.FILES -> 0
-    }
-    // Only a folder the user opened slides in: not the one the tab opens by itself (its first load, a reload, the top
-    // folder when the saved one is gone), which would slide in again after the tab already has
-    val pageSlides = mode != BrowserMode.FILESYSTEM || fsState.openedByUser
+    val page = rememberBrowserPageState(mode, filesystemViewModel, filesViewModel, listViewModel, fsState, fileState, listState, openedList, appSettings, globalSearch)
+    val entries = page.entries
     // Each folder keeps its own scroll position, so going back up is where the folder above was left
     val scrollStateOf: (String) -> LazyListState = { key ->
         if (mode == BrowserMode.FILESYSTEM && folderScrollState != null) folderScrollState(key.removePrefix("folder:")) else scrollState
@@ -218,7 +147,7 @@ fun BrowserScreen(
     // The circle only when the user pulls to refresh: what's shown is listed again quietly, and a folder or list with
     // nothing to show yet has its placeholder rows (see BrowserContent)
     var userRefreshing by remember { mutableStateOf(false) }
-    val isLoadingNow by rememberUpdatedState(isLoading)
+    val isLoadingNow by rememberUpdatedState(page.isLoading)
     // The keys shown right before a refresh, so the list can tell whether it came back with something new. Null
     // except while a refresh triggered below is in flight (not set on the ViewModels' own initial load)
     var keysBeforeRefresh by remember { mutableStateOf<Set<String>?>(null) }
@@ -226,10 +155,10 @@ fun BrowserScreen(
     // in which case it's more useful at the top where the new file is than wherever the list happened to be scrolled to
     val triggerRefresh: () -> Unit = {
         keysBeforeRefresh = entries.mapTo(HashSet()) { it.key }
-        refresh()
+        page.refresh()
     }
-    LaunchedEffect(isLoading) {
-        if (!isLoading) userRefreshing = false
+    LaunchedEffect(page.isLoading) {
+        if (!page.isLoading) userRefreshing = false
     }
     LaunchedEffect(userRefreshing) {
         // A refresh which never started loading (e.g. missing API key) must not leave the indicator stuck
@@ -267,7 +196,7 @@ fun BrowserScreen(
     LaunchedEffect(entries) {
         val before = keysBeforeRefresh ?: return@LaunchedEffect
         keysBeforeRefresh = null
-        if (entries.any { it.key !in before }) scrollStateOf(pageKey).scrollToItem(0)
+        if (entries.any { it.key !in before }) scrollStateOf(page.key).scrollToItem(0)
     }
 
     val dialogs = remember { BrowserDialogState() }
@@ -403,20 +332,20 @@ fun BrowserScreen(
     BrowserContent(
         mode = mode,
         entries = entries,
-        isLoading = isLoading,
+        isLoading = page.isLoading,
         // Only a pull: a folder or list loading by itself shows its placeholder rows, or the files it had (see PlaceholderList)
         refreshing = userRefreshing,
-        pageKey = pageKey,
-        pageSlides = pageSlides,
-        pageDepth = pageDepth,
+        pageKey = page.key,
+        pageSlides = page.slides,
+        pageDepth = page.depth,
         scrollStateFor = scrollStateOf,
         onRefresh = {
             userRefreshing = true
             triggerRefresh()
         },
         onRetry = triggerRefresh,
-        errorMessage = errorMessage,
-        keyMissing = keyMissing,
+        errorMessage = page.errorMessage,
+        keyMissing = page.keyMissing,
         // What stops the transfer the bar above this screen shows (see App.kt's TransferBarSlot): the filesystem's upload
         // there, else the downloads. Offered as a Cancel card next to the sorting
         onCancelTransfer = when {
