@@ -56,6 +56,9 @@ sealed interface SettingsItem {
         val children: List<SettingsItem> = emptyList()
     ) : SettingsItem
 
+    /** A button across the row, for something to try rather than to set. */
+    class Button(val text: String, val onClick: SettingsEnvironment.(context: Context) -> Unit) : SettingsItem
+
     /** A short piece of explanation for the whole card. */
     class Note(val text: String) : SettingsItem
 
@@ -72,7 +75,8 @@ enum class CategoryTone { PRIMARY, SECONDARY, TERTIARY, NEUTRAL }
 /**
  * A category of the settings: a tile on the settings page, with its icon on a tile of its [tone], which opens a page with
  * its [items] (the deepest the settings go). [tile] draws the tile instead when it has a look of its own (the account);
- * [status] is a short live text at its end, such as how many hosts there are.
+ * [status] is a short live text at its end, such as how many hosts there are. One with [onOpen] has no page: its tile
+ * leaves the app instead (marked with ↗), as for the notifications, which only Android's own settings can change.
  *
  * @param hasSaveButton the settings of this category are saved with the Save button (the FAB) instead of at once
  */
@@ -82,8 +86,9 @@ class SettingsCategory(
     val summary: String,
     val icon: ImageVector,
     val tone: CategoryTone,
-    val items: List<SettingsItem>,
+    val items: List<SettingsItem> = emptyList(),
     val tile: (@Composable SettingsEnvironment.(onOpen: () -> Unit) -> Unit)? = null,
     val status: (@Composable SettingsEnvironment.() -> String?)? = null,
+    val onOpen: ((context: Context) -> Unit)? = null,
     val hasSaveButton: Boolean = false
 )

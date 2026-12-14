@@ -476,7 +476,7 @@
     <string name="settings_api_key_saved">API key saved.</string>
     <string name="settings_api_key_saved_it_s">API key saved. It\'s used after you log out.</string>
     <string name="settings_api_key_sent_as">API key sent as</string>
-    <string name="settings_app_lock_screenshots">App lock, screenshots</string>
+    <string name="settings_app_lock_screenshots">App lock, screenshots, recent apps</string>
     <string name="settings_applies">Applies</string>
     <string name="settings_archive_contents_without_downloading_path">Archive contents without downloading. {path} for folders, {id} for account files.</string>
     <string name="settings_at_least_vat_is_added">At least €%1$s. VAT is added to it.</string>
@@ -544,10 +544,11 @@
     <string name="settings_crop_your_picture">Crop your picture</string>
     <string name="settings_custom">Custom</string>
     <string name="settings_custom_colour">Custom colour</string>
-    <string name="settings_custom_hosts">Custom hosts</string>
+    <string name="settings_custom_hosts">Add, edit and update hosts</string>
     <string name="settings_customize">Customize</string>
     <string name="settings_d_mmm">d MMM</string>
     <string name="settings_data_saver">Data saver</string>
+    <string name="settings_data_saver_what_loads_by">Data saver, what loads by itself</string>
     <string name="settings_dates_as_time_ago">Dates as time ago</string>
     <string name="settings_debug_build">Debug build</string>
     <string name="settings_default_speed">Default speed</string>
@@ -596,7 +597,6 @@
     <string name="settings_expired">Expired</string>
     <string name="settings_explain_this_setting">Explain this setting</string>
     <string name="settings_export">Export</string>
-    <string name="settings_failed_in_the_background">Failed in the background</string>
     <string name="settings_fast_downloads_of_your_files">Fast downloads of your files, paid by you</string>
     <string name="settings_feedback">Feedback</string>
     <string name="settings_field_in_the_answer">Field in the answer</string>
@@ -610,7 +610,6 @@
     <string name="settings_files_tab">Files tab</string>
     <string name="settings_filesystem_tab">Filesystem tab</string>
     <string name="settings_finish_login">Finish login</string>
-    <string name="settings_finished_in_the_background">Finished in the background</string>
     <string name="settings_fold">Fold</string>
     <string name="settings_folder_path">Folder path</string>
     <string name="settings_folders_first">Folders first</string>
@@ -622,10 +621,10 @@
     <string name="settings_form">Form</string>
     <string name="settings_form_fields">Form fields</string>
     <string name="settings_free">Free</string>
-    <string name="settings_from_the_daily_check">From the daily check</string>
     <string name="settings_full_speed_downloads_of_your">Full-speed downloads of your files.</string>
     <string name="settings_gb_a_month">GB a month</string>
     <string name="settings_gets_a_reward_for_your">Gets a reward for your purchases</string>
+    <string name="settings_how_many_results_are_shown">How many results are shown</string>
     <string name="settings_guest">Guest</string>
     <string name="settings_guest_and_anonymous_shares_need">Guest and anonymous shares need no username or password.</string>
     <string name="settings_guides_and_adding_hosts">Guides and adding hosts</string>
@@ -693,7 +692,6 @@
     <string name="settings_listing_fields">Listing fields</string>
     <string name="settings_listing_one_folder">Listing one folder.</string>
     <string name="settings_lists_tab">Lists tab</string>
-    <string name="settings_load_only_on_request">Load only on request</string>
     <string name="settings_load_things_only_when_tapped">Load things only when tapped</string>
     <string name="settings_loading">Loading…</string>
     <string name="settings_lock_after">Lock after</string>
@@ -744,6 +742,7 @@
     <string name="settings_needs_a_screen_lock_on">Needs a screen lock on this device. The recent apps don\'t show Materialdrain while it\'s on.</string>
     <string name="settings_needs_a_screen_lock_on_2">Needs a screen lock on this device. While it\'s on, screenshots of Materialdrain come out black, which keeps it out of the recent apps too.</string>
     <string name="settings_needs_smb_3_fails_instead">Needs SMB 3. Fails instead of connecting unencrypted.</string>
+    <string name="settings_network">Network</string>
     <string name="settings_never">Never</string>
     <string name="settings_new_host">New host</string>
     <string name="settings_newer_and_may_have_bugs">Newer, and may have bugs</string>
@@ -768,7 +767,6 @@
     <string name="settings_nothing_in_these_days_yet">Nothing in these days yet</string>
     <string name="settings_nothing_set_yet">Nothing set yet</string>
     <string name="settings_nothing_was_removed_from_your">Nothing was removed from your account in %1$s.</string>
-    <string name="settings_notification_settings">Notification settings</string>
     <string name="settings_notifications">Notifications</string>
     <string name="settings_numbers_separated_by_commas_like">Numbers separated by commas, like 200, 201</string>
     <string name="settings_off_black_background">Off: black background.</string>
@@ -1018,7 +1016,7 @@
     <string name="settings_the_username">The username</string>
     <string name="settings_the_whole_host">The whole host</string>
     <string name="settings_theme">Theme</string>
-    <string name="settings_theme_navigation_lists">Theme, navigation, lists</string>
+    <string name="settings_theme_navigation_lists">Theme, navigation, lists, animations</string>
     <string name="settings_there_s_nothing_to_sign">There\'s nothing to sign in to.</string>
     <string name="settings_this">This</string>
     <string name="settings_this_config_can_t_be">This config can\'t be used yet: %1$s.</string>
@@ -1041,6 +1039,7 @@
     <string name="settings_transfer_cap_removed">Transfer cap removed.</string>
     <string name="settings_transfer_cap_saved">Transfer cap saved.</string>
     <string name="settings_transfer_this_month">Transfer this month</string>
+    <string name="settings_transfers_failures_app_updates">Transfers, failures, app updates</string>
     <string name="settings_try_it">Try it</string>
     <string name="settings_turn_off_the_wallpaper_s">Turn off the wallpaper\'s colours to choose one</string>
     <string name="settings_turning_two_factor_authentication_on">Turning two-factor authentication on or off</string>
@@ -1066,7 +1065,7 @@
     <string name="settings_upload_tab">Upload tab</string>
     <string name="settings_uploading_a_file_with_no">Uploading a file, with no folder of its own.</string>
     <string name="settings_uploading_into_a_folder">Uploading into a folder.</string>
-    <string name="settings_uploads_downloads_search">Uploads, downloads, search</string>
+    <string name="settings_uploads_downloads_search">Uploads, downloads, folder order</string>
     <string name="settings_use">Use</string>
     <string name="settings_use_an_api_key_instead">Use an API key instead</string>
     <string name="settings_use_picture">Use picture</string>
@@ -1090,13 +1089,13 @@
     <string name="settings_value">Value</string>
     <string name="settings_values_of_the_listing_as">Values of the listing as a whole.</string>
     <string name="settings_verify_an_e_mail_address">Verify an e-mail address to upload.</string>
-    <string name="settings_version_and_links">Version and links</string>
+    <string name="settings_version_and_links">Version, updates, help, source code</string>
     <string name="settings_version_available">Version %1$s available</string>
     <string name="settings_version_code">Version code</string>
     <string name="settings_version_is_available">Version %1$d is available</string>
     <string name="settings_version_needs_your_approval">Version %1$d needs your approval</string>
     <string name="settings_vibration">Vibration</string>
-    <string name="settings_videos_and_songs">Videos and songs</string>
+    <string name="settings_videos_and_songs">Videos, songs, player, swipes</string>
     <string name="settings_waiting_for_payment">Waiting for payment</string>
     <string name="settings_waiting_for_verification">Waiting for verification</string>
     <string name="settings_wallpaper_colours">Wallpaper colours</string>

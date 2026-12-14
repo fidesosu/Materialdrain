@@ -36,6 +36,7 @@ import tools.senko.materialdrain.ui.icons.automirrored.filled.KeyboardArrowRight
 import tools.senko.materialdrain.ui.icons.automirrored.filled.OpenInNew
 import tools.senko.materialdrain.ui.icons.filled.Info
 import tools.senko.materialdrain.ui.icons.outlined.Info
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -160,6 +161,7 @@ fun SettingsScreenContent(
 @Composable
 private fun SettingsHome(environment: SettingsEnvironment, onOpen: (SettingsCategory) -> Unit, bottomRoom: Dp) {
     val scrollState = rememberScrollState()
+    val context = LocalContext.current
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -174,7 +176,7 @@ private fun SettingsHome(environment: SettingsEnvironment, onOpen: (SettingsCate
                     tile(environment) { onOpen(category) }
                     Spacer(Modifier.size(4.dp))
                 } else {
-                    PageTile(category, environment) { onOpen(category) }
+                    PageTile(category, environment) { category.onOpen?.invoke(context) ?: onOpen(category) }
                 }
             }
         }
@@ -264,7 +266,7 @@ private fun Card(content: @Composable ColumnScope.() -> Unit) {
     )
 }
 
-/** A category, which opens its page: its icon, name, what it holds and a short live status. */
+/** A category, which opens its page (or leaves the app): its icon, name, what it holds and a short live status. */
 @Composable
 private fun PageTile(category: SettingsCategory, environment: SettingsEnvironment, onOpen: () -> Unit) {
     val colors = categoryColors(category.tone)
@@ -281,13 +283,28 @@ private fun PageTile(category: SettingsCategory, environment: SettingsEnvironmen
         Spacer(Modifier.width(14.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(category.title, style = MaterialTheme.typography.titleMedium)
-            OneLine(category.summary)
+            Description(category.summary, maxLines = 2)
         }
         category.status?.invoke(environment)?.let { status ->
             Text(status, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
         }
-        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (category.onOpen != null) {
+            ExternalMark(Modifier.padding(end = 3.dp))
+        } else {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
     }
+}
+
+/** Says that a tile or a row leaves the app, instead of the arrow of a page. */
+@Composable
+private fun ExternalMark(modifier: Modifier = Modifier) {
+    Icon(
+        Icons.AutoMirrored.Filled.OpenInNew,
+        contentDescription = stringResource(R.string.settings_opens_outside_the_app),
+        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.size(18.dp)
+    )
 }
 
 // ---- Rows ----
@@ -361,18 +378,18 @@ private fun SettingsItemBlock(item: SettingsItem, environment: SettingsEnvironme
                     onClick = { with(item) { environment.onClick(context) } },
                     modifier = rowModifier
                 ) {
-                    // Leaves the app: says so, instead of the arrow of a page
-                    if (item.external) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.OpenInNew,
-                            contentDescription = stringResource(R.string.settings_opens_outside_the_app),
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(end = 8.dp).size(18.dp)
-                        )
-                    }
+                    if (item.external) ExternalMark(Modifier.padding(end = 8.dp))
                 }
                 Explanation(item.info, unfolded, start)
                 SettingsItems(item.children, environment, depth + 1, enabled)
+            }
+            is SettingsItem.Button -> {
+                val context = LocalContext.current
+                FilledTonalButton(
+                    onClick = { with(item) { environment.onClick(context) } },
+                    enabled = enabled,
+                    modifier = rowModifier.fillMaxWidth().padding(start = start, end = 16.dp, top = 4.dp, bottom = 4.dp)
+                ) { Text(item.text) }
             }
             is SettingsItem.Note -> Text(
                 text = item.text,
@@ -434,7 +451,7 @@ private fun SettingRow(
 private fun RowTexts(title: String, summary: String?, depth: Int, modifier: Modifier) {
     Column(modifier = modifier) {
         Text(title, style = if (depth == 0) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.bodyMedium)
-        summary?.let { OneLine(it) }
+        summary?.let { Description(it) }
     }
 }
 
@@ -541,12 +558,12 @@ private fun Explanation(text: String?, unfolded: Boolean, start: Dp) {
 }
 
 /**
- * A row's description: one line at most, so every row has the same height and its switch stays centred on it. A longer
- * explanation goes behind the row's ⓘ instead.
+ * A row's description: short, but never cut off on a page, whatever the screen's width and the font's size; it goes on
+ * on the next line. A longer explanation goes behind the row's ⓘ instead.
  */
 @Composable
-private fun OneLine(text: String) {
-    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+private fun Description(text: String, maxLines: Int = Int.MAX_VALUE) {
+    Text(text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }
 
 // ---- Previews ----
@@ -601,7 +618,15 @@ private fun SettingsHostsPreview() = SettingsPreview(HOSTS_CATEGORY_ID)
 
 @ScreenPreviews
 @Composable
-private fun SettingsDataSaverPreview() = SettingsPreview("data_saver")
+private fun SettingsNetworkPreview() = SettingsPreview("network")
+
+@ScreenPreviews
+@Composable
+private fun SettingsSearchPreview() = SettingsPreview("search")
+
+@ScreenPreviews
+@Composable
+private fun SettingsFeedbackPreview() = SettingsPreview("feedback")
 
 // The pages too long for a phone's height, whole
 @LongScreenPreviews
@@ -615,10 +640,6 @@ private fun SettingsMediaPreview() = SettingsPreview("media")
 @LongScreenPreviews
 @Composable
 private fun SettingsFilesPreview() = SettingsPreview("files")
-
-@ScreenPreviews
-@Composable
-private fun SettingsNotificationsPreview() = SettingsPreview("notifications")
 
 @ScreenPreviews
 @Composable

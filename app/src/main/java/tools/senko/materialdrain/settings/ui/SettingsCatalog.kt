@@ -14,15 +14,15 @@ import tools.senko.materialdrain.ui.icons.automirrored.filled.MenuBook
 import tools.senko.materialdrain.ui.icons.filled.AccountCircle
 import tools.senko.materialdrain.ui.icons.filled.BugReport
 import tools.senko.materialdrain.ui.icons.filled.Code
-import tools.senko.materialdrain.ui.icons.filled.DataSaverOn
 import tools.senko.materialdrain.ui.icons.filled.Dns
 import tools.senko.materialdrain.ui.icons.filled.Folder
 import tools.senko.materialdrain.ui.icons.filled.Info
 import tools.senko.materialdrain.ui.icons.filled.Language
 import tools.senko.materialdrain.ui.icons.filled.Lock
 import tools.senko.materialdrain.ui.icons.filled.Refresh
+import tools.senko.materialdrain.ui.icons.filled.Search
+import tools.senko.materialdrain.ui.icons.filled.Wifi
 import tools.senko.materialdrain.AppContainer
-import tools.senko.materialdrain.update.CHANNEL_APP_UPDATES
 import tools.senko.materialdrain.update.UpdateWorker
 import android.app.Application
 import tools.senko.materialdrain.ui.icons.filled.NewReleases
@@ -41,9 +41,7 @@ import tools.senko.materialdrain.settings.LOCK_TIMEOUTS
 import tools.senko.materialdrain.settings.FRESH_START_AFTERS
 import tools.senko.materialdrain.Screen
 import tools.senko.materialdrain.ui.icons.filled.Movie
-import tools.senko.materialdrain.transfer.CHANNEL_TRANSFER_COMPLETE
-import tools.senko.materialdrain.transfer.CHANNEL_TRANSFER_FAILED
-import tools.senko.materialdrain.transfer.CHANNEL_TRANSFER_PROGRESS
+import tools.senko.materialdrain.transfer.TransferNotifier
 import android.content.res.Resources
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.runtime.Composable
@@ -91,18 +89,13 @@ private fun buildSettingsCatalog(resources: Resources): List<SettingsCategory> =
     ),
 
     SettingsCategory(
-        id = "data_saver",
-        title = resources.getString(R.string.settings_data_saver),
-        summary = resources.getString(R.string.settings_load_only_on_request),
-        icon = Icons.Filled.DataSaverOn,
+        id = "network",
+        title = resources.getString(R.string.settings_network),
+        summary = resources.getString(R.string.settings_data_saver_what_loads_by),
+        icon = Icons.Filled.Wifi,
         tone = CategoryTone.PRIMARY,
-        status = {
-            when {
-                !appSettings.dataSaver.collectAsState().value -> null
-                appSettings.dataSaverMobileOnly.collectAsState().value -> resources.getString(R.string.settings_on_mobile_data)
-                else -> resources.getString(R.string.settings_on)
-            }
-        },
+        // By its name: "On" beside Network would read as the network being on
+        status = { if (appSettings.dataSaver.collectAsState().value) resources.getString(R.string.settings_data_saver) else null },
         items = listOf(
             SettingsItem.Toggle(
                 title = resources.getString(R.string.settings_data_saver),
@@ -367,8 +360,8 @@ private fun buildSettingsCatalog(resources: Resources): List<SettingsCategory> =
                         selected = { appSettings.vibrationStrength.collectAsState().value },
                         onSelect = { appSettings.setVibrationStrength(it) }
                     ),
-                    SettingsItem.Action(
-                        title = resources.getString(R.string.settings_try_it),
+                    SettingsItem.Button(
+                        text = resources.getString(R.string.settings_try_it),
                         onClick = { context ->
                             AppHaptics.vibratorOf(context)?.let { AppHaptics.vibrate(it, HapticKind.THRESHOLD, appSettings.vibrationStrength.value) }
                         }
@@ -446,7 +439,17 @@ private fun buildSettingsCatalog(resources: Resources): List<SettingsCategory> =
                 summary = resources.getString(R.string.settings_in_a_file_s_details),
                 isChecked = { appSettings.confirmDownloadTap.collectAsState().value },
                 onCheckedChange = { appSettings.setConfirmDownloadTap(it) }
-            ),
+            )
+        )
+    ),
+
+    SettingsCategory(
+        id = "search",
+        title = resources.getString(R.string.app_search),
+        summary = resources.getString(R.string.settings_how_many_results_are_shown),
+        icon = Icons.Filled.Search,
+        tone = CategoryTone.SECONDARY,
+        items = listOf(
             SettingsItem.Choice(
                 title = resources.getString(R.string.settings_search_result_limit),
                 info = resources.getString(R.string.settings_lower_it_if_search_is),
@@ -457,47 +460,14 @@ private fun buildSettingsCatalog(resources: Resources): List<SettingsCategory> =
         )
     ),
 
+    // Android's own page: an app can read what's on there, but not change it, so switches here would only drift from it
     SettingsCategory(
         id = "notifications",
         title = resources.getString(R.string.settings_notifications),
-        summary = resources.getString(R.string.upload_transfer_progress),
+        summary = resources.getString(R.string.settings_transfers_failures_app_updates),
         icon = Icons.Filled.Notifications,
         tone = CategoryTone.TERTIARY,
-        items = listOf(
-            SettingsItem.Action(
-                title = resources.getString(R.string.settings_notification_settings),
-                external = true,
-                onClick = { context -> openNotificationSettings(context, null) },
-                children = listOf(
-                    SettingsItem.Action(
-                        title = resources.getString(R.string.upload_transfer_progress),
-                        external = true,
-                        onClick = { context -> openNotificationSettings(context, CHANNEL_TRANSFER_PROGRESS) }
-                    ),
-                    SettingsItem.Action(
-                        title = resources.getString(R.string.upload_completed_transfers),
-                        summary = resources.getString(R.string.settings_finished_in_the_background),
-                        external = true,
-                        onClick = { context -> openNotificationSettings(context, CHANNEL_TRANSFER_COMPLETE) }
-                    ),
-                    SettingsItem.Action(
-                        title = resources.getString(R.string.update_app_updates),
-                        summary = resources.getString(R.string.settings_from_the_daily_check),
-                        external = true,
-                        onClick = { context ->
-                            UpdateWorker.ensureChannel(context)
-                            openNotificationSettings(context, CHANNEL_APP_UPDATES)
-                        }
-                    ),
-                    SettingsItem.Action(
-                        title = resources.getString(R.string.upload_failed_transfers),
-                        summary = resources.getString(R.string.settings_failed_in_the_background),
-                        external = true,
-                        onClick = { context -> openNotificationSettings(context, CHANNEL_TRANSFER_FAILED) }
-                    )
-                )
-            )
-        )
+        onOpen = ::openNotificationSettings
     ),
 
     SettingsCategory(
@@ -652,14 +622,13 @@ fun settingsCatalog(): List<SettingsCategory> {
 @Composable
 fun settingsCategory(id: String?): SettingsCategory? = settingsCatalog().firstOrNull { it.id == id }
 
-/** Opens the Android notification settings of the app, or of a single notification channel. */
-private fun openNotificationSettings(context: Context, channelId: String?) {
-    val intent = if (channelId == null) {
-        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
-    } else {
-        Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_CHANNEL_ID, channelId)
-    }
-    intent.putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+/** Opens Android's notification settings of the app, with everything the app can notify of listed there. */
+private fun openNotificationSettings(context: Context) {
+    TransferNotifier(context).ensureChannels()
+    UpdateWorker.ensureChannel(context)
+    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     try {
         context.startActivity(intent)
     } catch (_: ActivityNotFoundException) {
