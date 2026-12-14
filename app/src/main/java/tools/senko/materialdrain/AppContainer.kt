@@ -11,7 +11,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import tools.senko.materialdrain.auth.SessionManager
-import tools.senko.materialdrain.files.DownloadManager
+import tools.senko.materialdrain.download.DownloadManager
 import tools.senko.materialdrain.hosts.HostHealth
 import tools.senko.materialdrain.provider.ProviderConfigStore
 import tools.senko.materialdrain.provider.api.Credentials

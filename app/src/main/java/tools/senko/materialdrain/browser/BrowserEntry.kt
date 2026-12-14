@@ -22,7 +22,7 @@ import tools.senko.materialdrain.files.listDate
 import tools.senko.materialdrain.files.FileItemMenu
 import tools.senko.materialdrain.files.DownloadChoiceEntries
 import tools.senko.materialdrain.files.DownloadMenuItem
-import tools.senko.materialdrain.files.DownloadStyle
+import tools.senko.materialdrain.download.DownloadStyle
 import tools.senko.materialdrain.ui.components.AppMenuPages
 import tools.senko.materialdrain.provider.api.FileList
 import tools.senko.materialdrain.provider.api.StorageNode

@@ -9,7 +9,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import tools.senko.materialdrain.files.DownloadStyle
+import tools.senko.materialdrain.download.DownloadStyle
 import tools.senko.materialdrain.files.FileInfoViewModel
 import tools.senko.materialdrain.ui.components.ConfirmDialog
 import tools.senko.materialdrain.util.formatSize
@@ -18,7 +18,6 @@ import tools.senko.materialdrain.settings.isSearchIndex
 import tools.senko.materialdrain.upload.UploadViewModel
 import androidx.compose.ui.res.stringResource
 import androidx.annotation.StringRes
-import tools.senko.materialdrain.R
 import androidx.compose.ui.res.pluralStringResource
 
 /**

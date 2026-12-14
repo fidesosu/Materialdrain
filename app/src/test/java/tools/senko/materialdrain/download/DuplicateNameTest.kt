@@ -1,4 +1,4 @@
-package tools.senko.materialdrain.files
+package tools.senko.materialdrain.download
 
 import org.junit.Assert.assertEquals
 import org.junit.Test

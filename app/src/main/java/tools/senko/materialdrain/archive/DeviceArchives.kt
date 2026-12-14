@@ -1,4 +1,4 @@
-package tools.senko.materialdrain.files
+package tools.senko.materialdrain.archive
 
 import android.util.LruCache
 import kotlinx.coroutines.Dispatchers
@@ -28,6 +28,7 @@ import java.util.zip.InflaterInputStream
 import kotlin.coroutines.cancellation.CancellationException
 import android.content.res.Resources
 import tools.senko.materialdrain.R
+import tools.senko.materialdrain.files.key
 
 /**
  * How the app looks inside the archives of [provider]: the host's own way ([StorageProvider.archives]), or, for a host

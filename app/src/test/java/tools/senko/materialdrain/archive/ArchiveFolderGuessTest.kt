@@ -1,10 +1,10 @@
-package tools.senko.materialdrain.files
+package tools.senko.materialdrain.archive
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 /** Telling an empty folder from an empty file, where an archive's listing has them the same. */
-class ArchiveKindsTest {
+class ArchiveFolderGuessTest {
 
     private val extensions = setOf("txt", "json", "log", "jpg", "py", "md", "app")
 

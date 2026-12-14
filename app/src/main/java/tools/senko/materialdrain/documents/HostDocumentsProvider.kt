@@ -26,7 +26,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import tools.senko.materialdrain.AppContainer
 import tools.senko.materialdrain.R
-import tools.senko.materialdrain.files.downloadedFileMimeType
+import tools.senko.materialdrain.download.downloadedFileMimeType
 import tools.senko.materialdrain.files.listDate
 import tools.senko.materialdrain.provider.PIXELDRAIN_PROVIDER_ID
 import tools.senko.materialdrain.provider.api.ApiResponse

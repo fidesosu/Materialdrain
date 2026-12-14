@@ -42,11 +42,11 @@ import androidx.core.view.WindowCompat
 import coil3.compose.AsyncImagePainter
 import coil3.imageLoader
 import tools.senko.materialdrain.files.FileCopyState
-import tools.senko.materialdrain.files.SourceLanguage
-import tools.senko.materialdrain.files.languageFor
+import tools.senko.materialdrain.text.SourceLanguage
+import tools.senko.materialdrain.text.languageFor
 import tools.senko.materialdrain.ui.LocalBlurredBackdrop
 import tools.senko.materialdrain.ui.LocalReduceMotion
-import tools.senko.materialdrain.ui.components.CodeFullscreenContent
+import tools.senko.materialdrain.text.CodeFullscreenContent
 import tools.senko.materialdrain.ui.components.FileIcon
 import tools.senko.materialdrain.ui.components.pageTransition
 import tools.senko.materialdrain.ui.components.sidewaysSwipe

@@ -1,4 +1,4 @@
-package tools.senko.materialdrain.files
+package tools.senko.materialdrain.archive
 
 import android.content.Context
 import android.content.res.Resources
@@ -17,6 +17,7 @@ import tools.senko.materialdrain.provider.api.StorageRef
 import java.io.OutputStream
 import java.net.URLDecoder
 import java.net.URLEncoder
+import tools.senko.materialdrain.files.isArchiveName
 
 // Archives as folders: what's inside one has a path like everything else on the host, so the file browser (its path, its
 // search, the folders' own looks, the downloads of folders) goes through an archive as it goes through any folder.

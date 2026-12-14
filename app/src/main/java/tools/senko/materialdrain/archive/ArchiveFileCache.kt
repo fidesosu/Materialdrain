@@ -1,9 +1,10 @@
-package tools.senko.materialdrain.files
+package tools.senko.materialdrain.archive
 
 import tools.senko.materialdrain.provider.api.ArchiveEntryDetails
 import tools.senko.materialdrain.provider.api.StorageNode
 import java.io.File
 import java.security.MessageDigest
+import tools.senko.materialdrain.files.key
 
 /** The most of a picture, song or video inside an archive that's read for its preview; a bigger one can only be downloaded. */
 internal const val MAX_ARCHIVE_PREVIEW_BYTES = 512L * 1024 * 1024

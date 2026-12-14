@@ -1,4 +1,4 @@
-package tools.senko.materialdrain.files
+package tools.senko.materialdrain.archive
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -6,6 +6,7 @@ import org.junit.Test
 import tools.senko.materialdrain.provider.api.ArchiveEntry
 import tools.senko.materialdrain.provider.api.ArchiveEntryDetails
 import tools.senko.materialdrain.provider.api.StorageRef
+import tools.senko.materialdrain.files.sorted
 
 /** An archive's folders, made from its listing. */
 class ArchiveIndexTest {

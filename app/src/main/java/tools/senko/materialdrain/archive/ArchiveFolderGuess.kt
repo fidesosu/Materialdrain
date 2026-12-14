@@ -1,6 +1,8 @@
-package tools.senko.materialdrain.files
+package tools.senko.materialdrain.archive
 
 import android.webkit.MimeTypeMap
+import tools.senko.materialdrain.files.isArchiveName
+import tools.senko.materialdrain.text.isTextFile
 
 // Whether something in an archive is a file or a folder, where its listing doesn't say. Pixeldrain's doesn't for an empty
 // folder: it's listed exactly like a file of no bytes, so only its name and what's beside it can tell them apart.

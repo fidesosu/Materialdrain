@@ -65,7 +65,6 @@ import tools.senko.materialdrain.ui.LocalReduceMotion
 import androidx.compose.ui.res.stringResource
 import androidx.annotation.StringRes
 import androidx.compose.runtime.Composable
-import tools.senko.materialdrain.R
 
 /** The screens of the app. [icon] is null for the one that isn't reached from the navigation, a file's details. */
 enum class Screen(@StringRes val titleRes: Int, private val iconOf: (() -> ImageVector)?) {

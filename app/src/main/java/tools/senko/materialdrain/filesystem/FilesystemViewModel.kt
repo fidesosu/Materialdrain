@@ -1,10 +1,10 @@
 package tools.senko.materialdrain.filesystem
 
 import tools.senko.materialdrain.provider.api.StorageRef
-import tools.senko.materialdrain.files.isInArchive
-import tools.senko.materialdrain.files.browseOf
-import tools.senko.materialdrain.files.ArchivePath
-import tools.senko.materialdrain.files.ArchiveIndexes
+import tools.senko.materialdrain.archive.isInArchive
+import tools.senko.materialdrain.archive.browseOf
+import tools.senko.materialdrain.archive.ArchivePath
+import tools.senko.materialdrain.archive.ArchiveIndexes
 import tools.senko.materialdrain.provider.api.ErrorCodes
 import android.app.Application
 import android.content.Context

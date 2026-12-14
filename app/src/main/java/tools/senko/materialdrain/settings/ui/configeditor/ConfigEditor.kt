@@ -96,7 +96,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
-import tools.senko.materialdrain.files.languageFor
+import tools.senko.materialdrain.text.languageFor
 import tools.senko.materialdrain.provider.api.HostScreen
 import tools.senko.materialdrain.provider.api.ProviderConfigCodec
 import tools.senko.materialdrain.ui.LocalReduceMotion
@@ -104,7 +104,7 @@ import tools.senko.materialdrain.ui.components.DotScrollbar
 import tools.senko.materialdrain.ui.components.PAGE_TRANSITION_MS
 import tools.senko.materialdrain.ui.components.PageDialogBars
 import tools.senko.materialdrain.ui.components.pageTransition
-import tools.senko.materialdrain.ui.components.rememberCodeHighlighting
+import tools.senko.materialdrain.text.rememberCodeHighlighting
 import tools.senko.materialdrain.ui.preview.PreviewTheme
 import tools.senko.materialdrain.ui.preview.ScreenPreviews
 import androidx.compose.ui.tooling.preview.PreviewParameter

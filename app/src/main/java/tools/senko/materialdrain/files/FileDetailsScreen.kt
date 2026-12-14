@@ -80,10 +80,10 @@ import tools.senko.materialdrain.settings.LocalDataSaver
 import tools.senko.materialdrain.ui.LocalBlurredBackdrop
 import tools.senko.materialdrain.ui.LocalBottomInset
 import tools.senko.materialdrain.ui.LocalReduceMotion
-import tools.senko.materialdrain.ui.components.CodePreview
-import tools.senko.materialdrain.ui.components.CodePreviewLoading
-import tools.senko.materialdrain.ui.components.MarkdownPreview
-import tools.senko.materialdrain.ui.components.isMarkdown
+import tools.senko.materialdrain.text.CodePreview
+import tools.senko.materialdrain.text.CodePreviewLoading
+import tools.senko.materialdrain.text.MarkdownPreview
+import tools.senko.materialdrain.text.isMarkdown
 import tools.senko.materialdrain.ui.components.DotScrollbar
 import tools.senko.materialdrain.ui.components.ExpandableText
 import tools.senko.materialdrain.ui.components.FileIcon
@@ -117,6 +117,16 @@ import androidx.compose.ui.res.stringResource
 import tools.senko.materialdrain.R
 import android.content.res.Resources
 import coil3.request.crossfade
+import tools.senko.materialdrain.archive.ArchivePath
+import tools.senko.materialdrain.archive.archiveRefOf
+import tools.senko.materialdrain.archive.isInArchive
+import tools.senko.materialdrain.download.DownloadStatus
+import tools.senko.materialdrain.download.DownloadsState
+import tools.senko.materialdrain.download.FileDownloadState
+import tools.senko.materialdrain.download.OpenableDownload
+import tools.senko.materialdrain.download.openDownloadedFile
+import tools.senko.materialdrain.text.isTextFile
+import tools.senko.materialdrain.text.languageFor
 
 /** The corners of the cards on this page, the same as the app's other floating cards. */
 private val DetailCardShape = AppShapes.Card

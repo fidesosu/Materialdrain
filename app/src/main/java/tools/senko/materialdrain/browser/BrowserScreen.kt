@@ -4,7 +4,7 @@ import tools.senko.materialdrain.search.GlobalSearch
 import tools.senko.materialdrain.search.SearchHit
 import tools.senko.materialdrain.filesystem.PathSegment
 import tools.senko.materialdrain.filesystem.OpenArchive
-import tools.senko.materialdrain.files.ArchivePath
+import tools.senko.materialdrain.archive.ArchivePath
 import androidx.compose.ui.res.pluralStringResource
 import tools.senko.materialdrain.ui.LocalListLook
 import android.net.Uri
@@ -64,7 +64,7 @@ import tools.senko.materialdrain.ui.icons.filled.Description
 import tools.senko.materialdrain.files.FileActionDialogs
 import tools.senko.materialdrain.files.FileActionRequest
 import tools.senko.materialdrain.files.FileInfoViewModel
-import tools.senko.materialdrain.files.DownloadStyle
+import tools.senko.materialdrain.download.DownloadStyle
 import tools.senko.materialdrain.files.SelectionAction
 import tools.senko.materialdrain.files.key
 import tools.senko.materialdrain.files.fileComparator

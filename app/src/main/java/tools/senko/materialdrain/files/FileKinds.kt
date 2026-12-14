@@ -2,6 +2,7 @@ package tools.senko.materialdrain.files
 
 import android.webkit.MimeTypeMap
 import tools.senko.materialdrain.provider.api.StorageNode
+import tools.senko.materialdrain.text.isTextFile
 
 /** Identifies a node in the app: its file id, or its path when it has no id (the filesystem). */
 val StorageNode.key: String get() = ref.id ?: ref.path

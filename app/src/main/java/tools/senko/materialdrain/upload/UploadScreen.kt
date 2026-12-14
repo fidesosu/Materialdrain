@@ -36,7 +36,7 @@ import tools.senko.materialdrain.ui.components.InfoRow
 import tools.senko.materialdrain.ui.media.AudioPlayerPreview
 import tools.senko.materialdrain.ui.media.FullScreenMediaPreviewDialog
 import tools.senko.materialdrain.ui.media.InlineImagePreview
-import tools.senko.materialdrain.ui.media.InlineTextPreview
+import tools.senko.materialdrain.text.InlineTextPreview
 import tools.senko.materialdrain.ui.media.InlineVideoPreview
 import tools.senko.materialdrain.ui.media.rememberDecodedBitmap
 import tools.senko.materialdrain.util.formatDurationMillis

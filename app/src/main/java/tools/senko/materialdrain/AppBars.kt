@@ -23,7 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.util.UnstableApi
 import kotlinx.coroutines.flow.map
-import tools.senko.materialdrain.files.DownloadStatus
+import tools.senko.materialdrain.download.DownloadStatus
 import tools.senko.materialdrain.hosts.HostSwitcher
 import tools.senko.materialdrain.files.FileInfoViewModel
 import tools.senko.materialdrain.browser.BrowserMode
@@ -50,7 +50,6 @@ import tools.senko.materialdrain.ui.icons.filled.Cloud
 import tools.senko.materialdrain.upload.UploadUiState
 import tools.senko.materialdrain.settings.ui.rememberPreviewSettings
 import androidx.compose.ui.res.stringResource
-import tools.senko.materialdrain.R
 
 /**
  * The bar at the top of the app: the screen's title (or, on the browse screens, the host switcher over the middle of the
@@ -188,7 +187,7 @@ internal fun ColumnScope.TransferBarSlot(
                 label = stringResource(R.string.app_of_files_done, batch.doneFiles, batch.totalFiles)
             )
         } ?: run {
-            val isActive = { download: tools.senko.materialdrain.files.FileDownloadState ->
+            val isActive = { download: tools.senko.materialdrain.download.FileDownloadState ->
                 download.status == DownloadStatus.DOWNLOADING || download.status == DownloadStatus.PENDING
             }
             val activeDownload = when (currentScreen) {

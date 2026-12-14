@@ -62,7 +62,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import kotlin.time.Duration.Companion.milliseconds
 import tools.senko.materialdrain.files.SelectionBarHeight
-import tools.senko.materialdrain.files.openDownloadedFile
+import tools.senko.materialdrain.download.openDownloadedFile
 import tools.senko.materialdrain.hosts.HostSwitcher
 import tools.senko.materialdrain.hosts.hostOptions
 import tools.senko.materialdrain.files.FileInfoDetailsCard

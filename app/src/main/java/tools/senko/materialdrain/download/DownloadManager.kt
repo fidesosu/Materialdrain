@@ -1,4 +1,4 @@
-package tools.senko.materialdrain.files
+package tools.senko.materialdrain.download
 
 import tools.senko.materialdrain.settings.AppSettings
 import tools.senko.materialdrain.provider.api.ErrorCodes
@@ -63,6 +63,10 @@ import tools.senko.materialdrain.transfer.TransferSpeedTracker
 import tools.senko.materialdrain.transfer.estimateEtaSeconds
 import tools.senko.materialdrain.util.formatSize
 import tools.senko.materialdrain.R
+import tools.senko.materialdrain.archive.ArchivePath
+import tools.senko.materialdrain.archive.archivesOf
+import tools.senko.materialdrain.archive.browseOf
+import tools.senko.materialdrain.files.key
 
 private const val TAG = "DownloadManager"
 private const val DOWNLOAD_WRITE_BUFFER_BYTES = 256 * 1024

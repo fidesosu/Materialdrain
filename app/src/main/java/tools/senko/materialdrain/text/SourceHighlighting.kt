@@ -1,4 +1,6 @@
-package tools.senko.materialdrain.files
+package tools.senko.materialdrain.text
+
+import tools.senko.materialdrain.files.key
 
 /**
  * Syntax highlighting for text previews. Two parts:

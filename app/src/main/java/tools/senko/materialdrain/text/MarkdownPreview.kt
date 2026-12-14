@@ -1,4 +1,4 @@
-package tools.senko.materialdrain.ui.components
+package tools.senko.materialdrain.text
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -62,12 +62,6 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import tools.senko.materialdrain.files.MdAlign
-import tools.senko.materialdrain.files.MdBlock
-import tools.senko.materialdrain.files.SourceLanguage
-import tools.senko.materialdrain.files.SyntaxFamily
-import tools.senko.materialdrain.files.languageFor
-import tools.senko.materialdrain.files.parseMarkdown
 import tools.senko.materialdrain.ui.icons.filled.Check
 import tools.senko.materialdrain.ui.preview.PreviewSamples
 import tools.senko.materialdrain.ui.preview.PreviewTheme

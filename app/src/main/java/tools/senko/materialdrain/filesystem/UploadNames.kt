@@ -1,6 +1,6 @@
 package tools.senko.materialdrain.filesystem
 
-import tools.senko.materialdrain.files.nextDuplicateName
+import tools.senko.materialdrain.download.nextDuplicateName
 
 /**
  * The names files called [names] are uploaded with into a folder which holds [existing], in the same order. Two of them

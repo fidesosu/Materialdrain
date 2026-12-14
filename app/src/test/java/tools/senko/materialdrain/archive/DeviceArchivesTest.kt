@@ -1,4 +1,4 @@
-package tools.senko.materialdrain.files
+package tools.senko.materialdrain.archive
 
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.Dispatcher

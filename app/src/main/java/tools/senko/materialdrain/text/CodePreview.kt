@@ -1,4 +1,4 @@
-package tools.senko.materialdrain.ui.components
+package tools.senko.materialdrain.text
 
 import tools.senko.materialdrain.util.copyToClipboard
 import tools.senko.materialdrain.ui.media.MediaScrim
@@ -85,16 +85,12 @@ import tools.senko.materialdrain.ui.media.FullscreenBadge
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import tools.senko.materialdrain.files.SourceLanguage
-import tools.senko.materialdrain.files.TokenKind
-import tools.senko.materialdrain.files.tokenize
 import tools.senko.materialdrain.ui.LocalTextWrap
 import java.text.NumberFormat
 import tools.senko.materialdrain.ui.preview.PreviewTheme
 import tools.senko.materialdrain.ui.preview.ThemePreviews
 import tools.senko.materialdrain.ui.preview.ScreenPreviews
 import tools.senko.materialdrain.ui.preview.PreviewSamples
-import tools.senko.materialdrain.files.languageFor
 import androidx.compose.ui.platform.LocalInspectionMode
 import android.os.Build
 import android.widget.Toast
@@ -130,6 +126,11 @@ import androidx.compose.ui.res.stringResource
 import tools.senko.materialdrain.R
 import android.content.res.Resources
 import androidx.compose.ui.platform.LocalResources
+import tools.senko.materialdrain.ui.components.AppMenuDivider
+import tools.senko.materialdrain.ui.components.AppMenuItem
+import tools.senko.materialdrain.ui.components.DotScrollbar
+import tools.senko.materialdrain.ui.components.OverflowMenuButton
+import tools.senko.materialdrain.ui.components.PageDialogBars
 
 /** Tabs as spaces, so columns line up in the monospaced text whatever the tab width would have been. */
 private fun expandTabs(text: String) = text.replace("\t", "    ")

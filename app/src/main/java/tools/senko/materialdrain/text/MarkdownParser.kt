@@ -1,4 +1,4 @@
-package tools.senko.materialdrain.files
+package tools.senko.materialdrain.text
 
 // Markdown read into its blocks, for showing it as it's meant to look (see MarkdownPreview) rather than as its source. The
 // common parts of CommonMark and GitHub's: headings, paragraphs, lists (and their task boxes), quotes, code, tables and

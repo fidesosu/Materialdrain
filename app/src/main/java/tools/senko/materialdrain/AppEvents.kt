@@ -7,9 +7,8 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.receiveAsFlow
-import tools.senko.materialdrain.files.OpenableDownload
+import tools.senko.materialdrain.download.OpenableDownload
 import androidx.annotation.StringRes
-import tools.senko.materialdrain.R
 
 /** What the button on a snackbar does. */
 sealed class UiMessageAction(@StringRes val labelRes: Int) {

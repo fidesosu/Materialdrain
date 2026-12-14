@@ -1,4 +1,4 @@
-package tools.senko.materialdrain.files
+package tools.senko.materialdrain.download
 
 import okhttp3.OkHttpClient
 import okhttp3.Request

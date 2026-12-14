@@ -19,9 +19,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import tools.senko.materialdrain.BuildConfig
 import tools.senko.materialdrain.UiMessages
-import tools.senko.materialdrain.files.FILE_PROVIDER_SUFFIX
-import tools.senko.materialdrain.files.OpenableDownload
-import tools.senko.materialdrain.files.openDownloadedFile
+import tools.senko.materialdrain.download.FILE_PROVIDER_SUFFIX
+import tools.senko.materialdrain.download.OpenableDownload
+import tools.senko.materialdrain.download.openDownloadedFile
 import tools.senko.materialdrain.settings.AppSettings
 import java.io.File
 import java.io.IOException

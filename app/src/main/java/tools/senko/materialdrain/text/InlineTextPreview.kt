@@ -1,4 +1,4 @@
-package tools.senko.materialdrain.ui.media
+package tools.senko.materialdrain.text
 
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn

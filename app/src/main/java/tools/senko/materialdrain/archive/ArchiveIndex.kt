@@ -1,4 +1,4 @@
-package tools.senko.materialdrain.files
+package tools.senko.materialdrain.archive
 
 import android.content.res.Resources
 import android.util.LruCache
@@ -16,6 +16,7 @@ import tools.senko.materialdrain.provider.api.StorageNode
 import tools.senko.materialdrain.provider.api.StorageProvider
 import tools.senko.materialdrain.provider.api.StorageRef
 import java.util.concurrent.ConcurrentHashMap
+import tools.senko.materialdrain.files.key
 
 /**
  * Everything in [archive], by folder, made once from its listing ([entries]): so each folder of it opens at once. Folders

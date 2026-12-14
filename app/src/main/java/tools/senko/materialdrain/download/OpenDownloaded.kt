@@ -1,4 +1,4 @@
-package tools.senko.materialdrain.files
+package tools.senko.materialdrain.download
 
 import android.content.ActivityNotFoundException
 import android.content.Context

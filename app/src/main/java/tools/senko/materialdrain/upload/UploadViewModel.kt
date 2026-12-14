@@ -44,7 +44,7 @@ import tools.senko.materialdrain.provider.ProviderRegistry
 import tools.senko.materialdrain.provider.api.ApiResponse
 import tools.senko.materialdrain.provider.api.ProviderKind
 import tools.senko.materialdrain.auth.SessionManager
-import tools.senko.materialdrain.files.isTextFile
+import tools.senko.materialdrain.text.isTextFile
 import tools.senko.materialdrain.transfer.TransferInfo
 import tools.senko.materialdrain.transfer.TransferKind
 import tools.senko.materialdrain.transfer.TransferOutcome
