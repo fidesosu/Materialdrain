@@ -5,7 +5,6 @@ import tools.senko.materialdrain.search.SearchHit
 import tools.senko.materialdrain.filesystem.PathSegment
 import tools.senko.materialdrain.filesystem.OpenArchive
 import tools.senko.materialdrain.archive.ArchivePath
-import androidx.compose.ui.res.pluralStringResource
 import tools.senko.materialdrain.ui.LocalListLook
 import android.net.Uri
 import androidx.activity.compose.BackHandler
@@ -51,15 +50,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import androidx.compose.runtime.rememberCoroutineScope
-import tools.senko.materialdrain.defaultTextUploadName
-import tools.senko.materialdrain.textUploadFile
-import tools.senko.materialdrain.ui.components.TextUploadEditor
 import tools.senko.materialdrain.ui.icons.filled.Description
-import tools.senko.materialdrain.files.FileActionDialogs
 import tools.senko.materialdrain.files.FileActionRequest
 import tools.senko.materialdrain.files.FilesViewModel
 import tools.senko.materialdrain.download.DownloadStyle
@@ -75,10 +67,6 @@ import tools.senko.materialdrain.provider.api.StorageNode
 import tools.senko.materialdrain.provider.api.StorageRef
 import tools.senko.materialdrain.settings.AppSettings
 import tools.senko.materialdrain.ui.icons.filled.CheckBox
-import tools.senko.materialdrain.settings.SEARCH_INDEX_DELETE_WARNING
-import tools.senko.materialdrain.settings.isSearchIndex
-import tools.senko.materialdrain.ui.components.ConfirmDialog
-import tools.senko.materialdrain.ui.components.TextInputDialog
 import androidx.compose.ui.res.stringResource
 import tools.senko.materialdrain.R
 import android.content.res.Resources
@@ -297,17 +285,7 @@ fun BrowserScreen(
         if (entries.any { it.key !in before }) scrollStateOf(pageKey).scrollToItem(0)
     }
 
-    // Filesystem dialogs
-    var showNewFolderDialog by remember { mutableStateOf(false) }
-    var showImportDialog by remember { mutableStateOf(false) }
-    // The ⋮ menu's "Upload text" (Files and Filesystem): the text goes up as a .txt file, the way picked files do
-    var showTextUploadEditor by remember { mutableStateOf(false) }
-    val textUploadScope = rememberCoroutineScope()
-    var entryToRename by remember { mutableStateOf<StorageNode?>(null) }
-    var entryToDelete by remember { mutableStateOf<StorageNode?>(null) }
-    var showBulkDelete by remember { mutableStateOf(false) }
-    // Files and list actions (delete, add to filesystem or to a list, remove from a list)
-    var actionRequest by remember { mutableStateOf<FileActionRequest?>(null) }
+    val dialogs = remember { BrowserDialogState() }
 
     // The background player, for a song's "Add to queue" (only while songs play in the background). Not inside an archive,
     // whose songs have no address to stream from
@@ -368,178 +346,27 @@ fun BrowserScreen(
         }
     }
 
-    // ---- Dialogs ----
-    if (showTextUploadEditor) {
-        TextUploadEditor(
-            defaultName = remember { defaultTextUploadName().removeSuffix(".txt") },
-            onConfirm = { name, text ->
-                showTextUploadEditor = false
-                val uploadMode = mode
-                textUploadScope.launch {
-                    val uri = withContext(Dispatchers.IO) { textUploadFile(context, text, name) }
-                    when (uploadMode) {
-                        BrowserMode.FILESYSTEM -> filesystemViewModel.onFilesPickedForUpload(listOf(uri), context)
-                        BrowserMode.FILES -> onUploadFiles?.invoke(listOf(uri))
-                        else -> {}
-                    }
-                }
-            },
-            onDismiss = { showTextUploadEditor = false }
-        )
-    }
-    if (showNewFolderDialog) {
-        TextInputDialog(
-            title = stringResource(R.string.browser_new_folder),
-            label = stringResource(R.string.browser_folder_name),
-            confirmLabel = stringResource(R.string.browser_create),
-            onConfirm = {
-                filesystemViewModel.createFolder(it)
-                showNewFolderDialog = false
-            },
-            onDismiss = { showNewFolderDialog = false }
-        )
-    }
-    if (showImportDialog) {
-        TextInputDialog(
-            title = stringResource(R.string.browser_import_files_by_id),
-            label = stringResource(R.string.browser_file_ids),
-            confirmLabel = stringResource(R.string.browser_import),
-            singleLine = false,
-            supportingText = stringResource(R.string.browser_separate_ids_with_spaces_or),
-            onConfirm = {
-                filesystemViewModel.importFilesById(it.split(',', ' ', '\n', '\t'))
-                showImportDialog = false
-            },
-            onDismiss = { showImportDialog = false }
-        )
-    }
-    entryToRename?.let { entry ->
-        TextInputDialog(
-            title = if (entry.isDirectory) stringResource(R.string.browser_rename_folder) else stringResource(R.string.browser_rename_file),
-            label = stringResource(R.string.browser_new_name),
-            confirmLabel = stringResource(R.string.browser_rename),
-            initialValue = entry.name,
-            onConfirm = {
-                filesystemViewModel.renameEntry(entry, it)
-                entryToRename = null
-            },
-            onDismiss = { entryToRename = null }
-        )
-    }
-    if (showBulkDelete) {
-        val folderCount = selectedEntries.count { it.isDirectory }
-        ConfirmDialog(
-            title = pluralStringResource(R.plurals.browser_delete_items, selectedEntries.size, selectedEntries.size),
-            text = (if (folderCount > 0) stringResource(R.string.browser_folders_are_deleted_with_everything) else "") +
-                stringResource(R.string.browser_this_can_t_be_undone) +
-                (if (selectedEntries.any { it.isSearchIndex() }) "\n\n" + res.getString(SEARCH_INDEX_DELETE_WARNING) else ""),
-            confirmLabel = stringResource(R.string.browser_delete),
-            isDestructive = true,
-            onConfirm = {
-                filesystemViewModel.deleteEntries(selectedEntries)
-                exitSelection()
-                showBulkDelete = false
-            },
-            onDismiss = { showBulkDelete = false }
-        )
-    }
-    entryToDelete?.let { entry ->
-        ConfirmDialog(
-            title = if (entry.isSearchIndex()) stringResource(R.string.browser_delete_the_search_index) else if (entry.isDirectory) stringResource(R.string.browser_delete_folder) else stringResource(R.string.browser_delete_file),
-            text = if (entry.isSearchIndex()) {
-                res.getString(SEARCH_INDEX_DELETE_WARNING)
-            } else if (entry.isDirectory) {
-                stringResource(R.string.browser_and_everything_inside_it_will, entry.name)
-            } else {
-                stringResource(R.string.browser_will_be_deleted_this_cannot, entry.name)
-            },
-            confirmLabel = if (entry.isSearchIndex()) stringResource(R.string.browser_delete_anyway) else stringResource(R.string.browser_delete),
-            isDestructive = true,
-            onConfirm = {
-                filesystemViewModel.deleteEntry(entry)
-                entryToDelete = null
-            },
-            onDismiss = { entryToDelete = null }
-        )
-    }
-    fsState.pendingUpload?.let { pending ->
-        val names = pending.conflictingNames
-        ConfirmDialog(
-            title = stringResource(R.string.browser_replace_existing_files),
-            text = pluralStringResource(
-                R.plurals.browser_files_already_exist_here_and,
-                names.size,
-                names.size,
-                names.take(5).joinToString(", ") + if (names.size > 5) ", …" else ""
-            ),
-            confirmLabel = stringResource(R.string.browser_overwrite),
-            isDestructive = true,
-            otherLabel = stringResource(R.string.browser_keep_both),
-            onOther = { filesystemViewModel.confirmPendingUpload(keepBoth = true) },
-            onConfirm = { filesystemViewModel.confirmPendingUpload(keepBoth = false) },
-            onDismiss = { filesystemViewModel.cancelPendingUpload() }
-        )
-    }
+    BrowserDialogs(
+        dialogs, mode, filesystemViewModel, filesViewModel, fsState, selectedEntries, onUploadFiles,
+        onStarted = exitSelection, onListDeleted = { listViewModel.closeList() }
+    )
     // Search: whichever list this mode shows, or everywhere (see GlobalSearch). Back closes it before anything else, as a
     // dialog takes the press itself
     // The last search of this screen, there again when the search is opened again (the list itself is never filtered)
     var searchQuery by rememberSaveable(mode) { mutableStateOf("") }
     if (showSearchModal) {
-        val resultLimit by appSettings.searchResultLimit.collectAsState()
-        val globalSearchOn by appSettings.globalSearch.collectAsState()
-        val allHosts by appSettings.searchAllHosts.collectAsState()
-        val lastEverywhere by appSettings.searchEverywhere.collectAsState()
-        // The lists overview is just titles: there's nothing to search in but everywhere
-        val onListsOverview = mode == BrowserMode.LISTS && openedList == null
-        val canSearchEverywhere = globalSearchOn && globalSearch != null
-        val everywhere = canSearchEverywhere && (lastEverywhere || onListsOverview)
-        // Everything there is to look in: the modal does its own matching and sorting, and never changes the list itself.
-        // One modal for all of it, so changing between this page and everywhere keeps what's typed
-        val here = rememberPageSearch(
-            mode, filesystemViewModel, fsState, active = !everywhere,
-            files = if (mode == BrowserMode.FILES) fileState.userFilesList else listState.listFiles
-        )
-        val search = if (everywhere) rememberSearchEverywhere(globalSearch, allHosts, typed = searchQuery.isNotBlank()) else here
-        val activeHostId = filesViewModel.activeHostId
-        SearchModal(
+        BrowserSearch(
+            mode, filesystemViewModel, filesViewModel, fsState, openedList,
+            files = if (mode == BrowserMode.FILES) fileState.userFilesList else listState.listFiles,
+            appSettings = appSettings,
+            globalSearch = globalSearch,
             query = searchQuery,
             onQueryChange = { searchQuery = it },
-            candidates = search.candidates,
-            order = remember(sortField, sortAscending, foldersFirst, mode, everywhere) {
-                fileComparator(sortField, sortAscending, directoriesFirst = foldersFirst && (everywhere || mode == BrowserMode.FILESYSTEM))
-            },
-            resultLimit = resultLimit,
-            // The pictures are asked for with the active host's login, so another host's can't be
-            thumbnailFor = { hit -> if (hit.place == null || hit.place.hostId == activeHostId) filesViewModel.thumbnailFor(hit.node) else null },
-            placeholder = when {
-                everywhere -> stringResource(if (allHosts) R.string.settings_search_all_hosts else R.string.settings_search_all_pages)
-                mode == BrowserMode.FILESYSTEM -> stringResource(R.string.browser_search_this_folder_and_its)
-                openedList != null -> stringResource(R.string.browser_search, openedList.title)
-                else -> stringResource(R.string.browser_search_your_files)
-            },
-            onResultClick = { hit -> if (hit.place == null) onOpen(hit.node) else onOpenHit(hit) },
-            onDismiss = onDismissSearchModal,
-            locationOf = { hit -> if (hit.place == null) search.locationOf(hit) else placeLabel(hit, hit.place, withHost = allHosts, res) },
-            status = search.status,
-            scope = if (!canSearchEverywhere || onListsOverview) null else SearchScope(
-                page = when (mode) {
-                    BrowserMode.FILESYSTEM -> stringResource(R.string.browser_this_folder)
-                    BrowserMode.FILES -> stringResource(R.string.settings_files)
-                    BrowserMode.LISTS -> openedList?.title.orEmpty()
-                },
-                everywhere = everywhere,
-                onChange = appSettings.searchEverywhere::set
-            )
+            onOpen = onOpen,
+            onOpenHit = onOpenHit,
+            onDismiss = onDismissSearchModal
         )
     }
-    FileActionDialogs(
-        request = actionRequest,
-        filesViewModel = filesViewModel,
-        filesystemViewModel = filesystemViewModel,
-        onDismiss = { actionRequest = null },
-        onStarted = { exitSelection() },
-        onListDeleted = { listViewModel.closeList() }
-    )
 
     // What can be done with the selected entries, by mode. The first three are icons on the bar, the rest its menu.
     val files = selectedEntries.filter { !it.isDirectory }
@@ -591,7 +418,7 @@ fun BrowserScreen(
             }
             // Then browsed to the folder they go into, in this tab itself (see the move bar below)
             if (fsState.canWrite) add(SelectionAction(stringResource(R.string.browser_move), Icons.AutoMirrored.Filled.DriveFileMove, { filesystemViewModel.startMove(selectedEntries); exitSelection() }, enabled = selectedEntries.isNotEmpty() && !fsState.isModifying))
-            if (fsState.canDelete && canDelete) add(SelectionAction(stringResource(R.string.browser_delete), Icons.Filled.Delete, { showBulkDelete = true }, enabled = selectedEntries.isNotEmpty() && !fsState.isModifying, destructive = true))
+            if (fsState.canDelete && canDelete) add(SelectionAction(stringResource(R.string.browser_delete), Icons.Filled.Delete, { dialogs.deleteSelected = true }, enabled = selectedEntries.isNotEmpty() && !fsState.isModifying, destructive = true))
             addSongsToQueue?.let { add(it) }
             add(selectAll)
         }
@@ -606,12 +433,12 @@ fun BrowserScreen(
                     exitSelection()
                 })
             }
-            if (canDelete) add(SelectionAction(stringResource(R.string.browser_delete), Icons.Filled.Delete, { actionRequest = FileActionRequest.Delete(files) }, enabled = files.isNotEmpty(), destructive = true))
-            add(SelectionAction(stringResource(R.string.files_add_to_list), Icons.AutoMirrored.Filled.PlaylistAdd, { actionRequest = FileActionRequest.AddToList(files) }, enabled = files.isNotEmpty()))
-            add(SelectionAction(stringResource(R.string.browser_add_to_filesystem), Icons.Filled.FolderCopy, { actionRequest = FileActionRequest.AddToFilesystem(files) }, enabled = files.isNotEmpty()))
+            if (canDelete) add(SelectionAction(stringResource(R.string.browser_delete), Icons.Filled.Delete, { dialogs.fileAction = FileActionRequest.Delete(files) }, enabled = files.isNotEmpty(), destructive = true))
+            add(SelectionAction(stringResource(R.string.files_add_to_list), Icons.AutoMirrored.Filled.PlaylistAdd, { dialogs.fileAction = FileActionRequest.AddToList(files) }, enabled = files.isNotEmpty()))
+            add(SelectionAction(stringResource(R.string.browser_add_to_filesystem), Icons.Filled.FolderCopy, { dialogs.fileAction = FileActionRequest.AddToFilesystem(files) }, enabled = files.isNotEmpty()))
             openedList?.takeIf { it.canEdit }?.let { list ->
                 // The list's own file count, not the filtered entries (see the single-item action below)
-                add(SelectionAction(stringResource(R.string.files_remove_from_this_list), Icons.Filled.Remove, { actionRequest = FileActionRequest.RemoveFromList(files, list, listState.listFiles.size) }, enabled = files.isNotEmpty()))
+                add(SelectionAction(stringResource(R.string.files_remove_from_this_list), Icons.Filled.Remove, { dialogs.fileAction = FileActionRequest.RemoveFromList(files, list, listState.listFiles.size) }, enabled = files.isNotEmpty()))
             }
             addSongsToQueue?.let { add(it) }
             add(selectAll)
@@ -658,15 +485,15 @@ fun BrowserScreen(
         // The Files screen's upload, as the Filesystem's: new files of the host
         if (mode == BrowserMode.FILES && onUploadFiles != null) {
             add(ScreenAction(Icons.Filled.Upload, stringResource(R.string.upload_upload)) { filesUploadLauncher.launch("*/*") })
-            add(ScreenAction(Icons.Filled.Description, stringResource(R.string.browser_upload_text)) { showTextUploadEditor = true })
+            add(ScreenAction(Icons.Filled.Description, stringResource(R.string.browser_upload_text)) { dialogs.textUpload = true })
         }
         if (mode == BrowserMode.FILESYSTEM && fsState.canWrite) {
             if (canUploadFs) {
                 add(ScreenAction(Icons.Filled.Upload, stringResource(R.string.upload_upload), enabled = !fsState.isModifying && fsUploadStatus == null) { filesystemUploadLauncher.launch("*/*") })
-                add(ScreenAction(Icons.Filled.Description, stringResource(R.string.browser_upload_text), enabled = !fsState.isModifying && fsUploadStatus == null) { showTextUploadEditor = true })
+                add(ScreenAction(Icons.Filled.Description, stringResource(R.string.browser_upload_text), enabled = !fsState.isModifying && fsUploadStatus == null) { dialogs.textUpload = true })
             }
-            if (canMkdirFs) add(ScreenAction(Icons.Filled.CreateNewFolder, stringResource(R.string.browser_new_folder), enabled = !fsState.isModifying) { showNewFolderDialog = true })
-            if (fsState.canImport) add(ScreenAction(Icons.Filled.Link, stringResource(R.string.browser_import_files_by_id), enabled = !fsState.isModifying) { showImportDialog = true })
+            if (canMkdirFs) add(ScreenAction(Icons.Filled.CreateNewFolder, stringResource(R.string.browser_new_folder), enabled = !fsState.isModifying) { dialogs.newFolder = true })
+            if (fsState.canImport) add(ScreenAction(Icons.Filled.Link, stringResource(R.string.browser_import_files_by_id), enabled = !fsState.isModifying) { dialogs.importFiles = true })
         }
     }
     val currentOnActionsChange by rememberUpdatedState(onActionsChange)
@@ -773,14 +600,14 @@ fun BrowserScreen(
                     filesViewModel.archiveRefOf(node)?.let { ref -> { open(OpenArchive(ref, node.name)) } }
                 }
             },
-            rename = { node -> entryToRename = node },
+            rename = { node -> dialogs.toRename = node },
             move = { node -> filesystemViewModel.startMove(listOf(node)) },
-            delete = { node -> if (mode == BrowserMode.FILESYSTEM) entryToDelete = node else actionRequest = FileActionRequest.Delete(listOf(node)) },
-            addToFilesystem = { node -> actionRequest = FileActionRequest.AddToFilesystem(listOf(node)) },
-            addToList = { node -> actionRequest = FileActionRequest.AddToList(listOf(node)) },
+            delete = { node -> if (mode == BrowserMode.FILESYSTEM) dialogs.toDelete = node else dialogs.fileAction = FileActionRequest.Delete(listOf(node)) },
+            addToFilesystem = { node -> dialogs.fileAction = FileActionRequest.AddToFilesystem(listOf(node)) },
+            addToList = { node -> dialogs.fileAction = FileActionRequest.AddToList(listOf(node)) },
             // The list's own file count, not the filtered entries: removing the last matching file mustn't look like the
             // list itself went empty when a filter just hides the rest
-            removeFromList = { node -> openedList?.let { actionRequest = FileActionRequest.RemoveFromList(listOf(node), it, listState.listFiles.size) } },
+            removeFromList = { node -> openedList?.let { dialogs.fileAction = FileActionRequest.RemoveFromList(listOf(node), it, listState.listFiles.size) } },
             addToQueue = playback?.let { player ->
                 { node ->
                     filesViewModel.queueSongOf(node)?.let { song ->
