@@ -1,12 +1,9 @@
 package tools.senko.materialdrain.files
 
-import kotlinx.coroutines.isActive
-import androidx.annotation.StringRes
 import tools.senko.materialdrain.provider.api.ErrorCodes
 import android.app.Application
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.channels.Channel
@@ -19,13 +16,6 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
-import java.io.File
-import java.io.FileOutputStream
-import java.io.FilterOutputStream
-import java.io.IOException
-import java.io.OutputStream
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.coroutineContext
 import tools.senko.materialdrain.ContentChanges
@@ -50,11 +40,8 @@ import tools.senko.materialdrain.ui.media.SongQueue
 import android.net.Uri
 import tools.senko.materialdrain.provider.api.StorageProvider
 import tools.senko.materialdrain.provider.api.StorageRef
-import tools.senko.materialdrain.util.formatSize
 import tools.senko.materialdrain.R
-import tools.senko.materialdrain.archive.ArchiveFileCache
 import tools.senko.materialdrain.archive.ArchiveIndexes
-import tools.senko.materialdrain.archive.MAX_ARCHIVE_PREVIEW_BYTES
 import tools.senko.materialdrain.archive.archiveRefOf
 import tools.senko.materialdrain.archive.browseOf
 import tools.senko.materialdrain.archive.isInArchive
@@ -62,51 +49,6 @@ import tools.senko.materialdrain.download.DownloadConfirmation
 import tools.senko.materialdrain.download.DownloadManager
 import tools.senko.materialdrain.download.DownloadStyle
 import tools.senko.materialdrain.download.DownloadsState
-import tools.senko.materialdrain.download.downloadNode
-import tools.senko.materialdrain.text.isTextFile
-
-internal const val MAX_TEXT_PREVIEW_FETCH_SIZE_BYTES = 1 * 1024 * 1024 // 1MB
-private const val MAX_TEXT_PREVIEW_DISPLAY_LENGTH = 8 * 1024 // 8KB
-
-/** The most of a text that's loaded when it's asked for anyway, past [MAX_TEXT_PREVIEW_FETCH_SIZE_BYTES] (see loadWholeText). */
-internal const val MAX_TEXT_LOAD_ANYWAY_BYTES = 16 * 1024 * 1024
-
-/** Passes at most [limit] bytes on to [target]: writing more stops the copy with an IOException, and sets [overflowed]. */
-private class LimitedOutputStream(target: OutputStream, private val limit: Long) : FilterOutputStream(target) {
-    @Volatile
-    var overflowed = false
-        private set
-    private var written = 0L
-
-    override fun write(b: Int) {
-        ensureRoom(1)
-        out.write(b)
-    }
-
-    // FilterOutputStream's own would pass an array on one byte at a time
-    override fun write(b: ByteArray, off: Int, len: Int) {
-        ensureRoom(len)
-        out.write(b, off, len)
-    }
-
-    private fun ensureRoom(len: Int) {
-        if (written + len > limit) {
-            overflowed = true
-            throw IOException("More than $limit bytes")
-        }
-        written += len
-    }
-}
-
-/** Where PDFs are kept for their preview, in the app's cache, and how many of them. */
-private const val PDF_CACHE_FOLDER = "pdf-preview"
-private const val PDF_CACHE_KEPT = 5
-
-/** The most of a PDF that's loaded for its preview: Android draws the pages from a whole file on the device. */
-internal const val MAX_PDF_PREVIEW_BYTES = 64L * 1024 * 1024
-
-/** The most that's copied into the app for a preview without being asked for: a bigger file waits for a tap (see FileCopyState.Large). */
-private const val MAX_AUTO_LOAD_BYTES = 16L * 1024 * 1024
 
 /**
  * The file details, the files of the account and the actions on them (download, delete, filesystem, lists),
@@ -134,8 +76,11 @@ class FilesViewModel(
     // What's loading for the file details. Each is cancelled when another file is opened: a slow answer for the file
     // opened before would otherwise land on the details of the one opened after it
     private var fileInfoJob: Job? = null
-    private var previewJob: Job? = null
     private var archiveJob: Job? = null
+
+    private val previews = FilePreviewLoader(application, viewModelScope, _uiState, ::provider, hostId = { configStore.activeProviderId.value })
+
+    private val listEditor = FileListEditor(application.resources, ::provider)
 
     private val _fileDeleted = Channel<Unit>(Channel.CONFLATED)
     /** A file was deleted with [confirmDeleteFile]: the details of it, when they're open, have nothing left to show. */
@@ -263,158 +208,8 @@ class FilesViewModel(
         if (state.userFilesList.isEmpty() && !state.isLoadingUserFiles) fetchUserFiles()
     }
 
-    private fun clearTextPreviewStates() {
-        previewJob?.cancel()
-        pdfJob?.cancel()
-        archiveMediaJob?.cancel()
-        _uiState.update {
-            it.copy(
-                isLoadingTextPreview = false,
-                textPreviewContent = null, textPreviewFullContent = null,
-                textPreviewErrorMessage = null, textPreviewCanLoadAnyway = false,
-                pdfPreview = null,
-                archiveMedia = null
-            )
-        }
-    }
-
-    private var pdfJob: Job? = null
-
-    /**
-     * Loads a PDF into the app's cache for its preview: Android draws a PDF's pages from a file on the device (see
-     * PdfPreview). One already there from before is used again; the cache holds only the last few, see [trimPdfCache].
-     * A big one waits to be [asked] for, see [loadCopy].
-     */
-    private fun fetchPdfPreview(node: StorageNode, asked: Boolean = false) {
-        pdfJob?.cancel()
-        if (!isPdf(node.name, node.previewMimeType())) {
-            _uiState.update { it.copy(pdfPreview = null) }
-            return
-        }
-        val size = node.size
-        val tooBig = FileCopyState.Failed(
-            application.getString(R.string.files_pdf_too_big, formatSize(MAX_PDF_PREVIEW_BYTES))
-        )
-        if (size != null && size > MAX_PDF_PREVIEW_BYTES) {
-            _uiState.update { it.copy(pdfPreview = tooBig) }
-            return
-        }
-        val folder = File(application.cacheDir, PDF_CACHE_FOLDER)
-        // By host and file, and its size and date, so a changed file isn't shown from an older copy
-        val name = "${configStore.activeProviderId.value}|${node.key}|${node.size}|${node.modifiedAt ?: node.createdAt}".hashCode().toUInt().toString(16)
-        val file = File(folder, "$name.pdf")
-        if (file.isFile && file.length() > 0) {
-            file.setLastModified(System.currentTimeMillis())
-            _uiState.update { it.copy(pdfPreview = FileCopyState.Ready(file)) }
-            return
-        }
-        if (!asked && size != null && size > MAX_AUTO_LOAD_BYTES) {
-            _uiState.update { it.copy(pdfPreview = FileCopyState.Large(size)) }
-            return
-        }
-        _uiState.update { it.copy(pdfPreview = FileCopyState.Loading(0L, size)) }
-        pdfJob = viewModelScope.launch {
-            val outcome = copyIntoCache(
-                node, file, File(folder, "$name.part"), MAX_PDF_PREVIEW_BYTES, tooBig,
-                notLoaded = R.string.files_pdf_not_loaded, notSaved = R.string.files_pdf_not_saved
-            ) { read, total -> _uiState.update { it.copy(pdfPreview = FileCopyState.Loading(read, total ?: size)) } }
-            if (outcome is FileCopyState.Ready) trimPdfCache(folder, keep = file)
-            _uiState.update { it.copy(pdfPreview = outcome) }
-        }
-    }
-
-    /**
-     * Copies [node] to [file] in the app's cache, over [partial] until all of it is there. Never more than [limit], which
-     * ends in [tooBig]: a host which doesn't tell the size mustn't fill the device with a huge file.
-     */
-    private suspend fun copyIntoCache(
-        node: StorageNode,
-        file: File,
-        partial: File,
-        limit: Long,
-        tooBig: FileCopyState.Failed,
-        @StringRes notLoaded: Int,
-        @StringRes notSaved: Int,
-        onProgress: (read: Long, total: Long?) -> Unit
-    ): FileCopyState = withContext(Dispatchers.IO) {
-        var lastShown = 0L
-        try {
-            partial.parentFile?.mkdirs()
-            val out = LimitedOutputStream(FileOutputStream(partial), limit)
-            val response = try {
-                out.use {
-                    downloadNodeTo(node, it) { read, total ->
-                        // Often enough to move the bar, not on every buffer
-                        if (read - lastShown >= 256 * 1024 || read == total) {
-                            lastShown = read
-                            if (isActive) onProgress(read, total)
-                        }
-                    }
-                }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // The cap stops the copy by throwing, whichever way the host passes that on
-                ApiResponse.Error(ProviderError("preview_failed", e.message.orEmpty()))
-            }
-            when {
-                out.overflowed -> tooBig
-                response is ApiResponse.Error -> FileCopyState.Failed(response.error.message.ifBlank { application.getString(notLoaded) })
-                partial.renameTo(file) -> FileCopyState.Ready(file)
-                else -> FileCopyState.Failed(application.getString(notSaved))
-            }
-        } catch (e: IOException) {
-            // The cache can't be written to, e.g. the device is full
-            FileCopyState.Failed(application.getString(notSaved))
-        } finally {
-            // Gone already once it's renamed; otherwise what was loaded is of no use, cancelled or not
-            partial.delete()
-        }
-    }
-
     /** Loads the copy the preview is shown from whatever its size (up to the most): tapped while it waited, or it left the cache. */
-    fun loadCopy() {
-        val node = uiState.value.fileInfo ?: return
-        if (node.isInArchive && isMedia(node)) fetchArchiveMedia(node, asked = true) else fetchPdfPreview(node, asked = true)
-    }
-
-    private var archiveMediaJob: Job? = null
-    private val archiveFiles = ArchiveFileCache(File(application.cacheDir, "archive-files"))
-
-    /** Whether the preview of [node] plays or draws the file itself: a picture, a song or a video. */
-    private fun isMedia(node: StorageNode): Boolean =
-        node.previewMimeType()?.let { type -> listOf("image/", "audio/", "video/").any { type.startsWith(it) } } == true
-
-    /**
-     * Reads a picture, song or video out of its archive for its preview, which has no other address to show it from. A big
-     * one waits to be [asked] for, see [loadCopy].
-     */
-    private fun fetchArchiveMedia(node: StorageNode, asked: Boolean = false) {
-        archiveMediaJob?.cancel()
-        fun show(state: FileCopyState?) = _uiState.update { it.copy(archiveMedia = state) }
-        if (!node.isInArchive || !isMedia(node)) return show(null)
-        val size = node.size
-        val tooBig = FileCopyState.Failed(application.getString(R.string.files_pdf_too_big, formatSize(MAX_ARCHIVE_PREVIEW_BYTES)))
-        val file = archiveFiles.fileFor(configStore.activeProviderId.value, node)
-        when {
-            size == 0L -> return show(FileCopyState.Failed(application.getString(R.string.files_file_is_empty)))
-            size != null && size > MAX_ARCHIVE_PREVIEW_BYTES -> return show(tooBig)
-            archiveFiles.opened(file) -> return show(FileCopyState.Ready(file))
-            !asked && size != null && size > MAX_AUTO_LOAD_BYTES -> return show(FileCopyState.Large(size))
-        }
-        show(FileCopyState.Loading(0L, size))
-        archiveMediaJob = viewModelScope.launch {
-            withContext(Dispatchers.IO) { archiveFiles.makeRoom(size ?: 0L) }
-            // Its own name each time: one given up on may still be on its way out, and would delete the next one's
-            val partial = File(file.parentFile, "${file.name}.${System.nanoTime()}.part")
-            val outcome = copyIntoCache(
-                node, file, partial, MAX_ARCHIVE_PREVIEW_BYTES, tooBig,
-                notLoaded = R.string.files_file_not_loaded, notSaved = R.string.files_file_not_saved
-            ) { read, total -> show(FileCopyState.Loading(read, total ?: size)) }
-            if (outcome is FileCopyState.Ready) withContext(Dispatchers.IO) { archiveFiles.makeRoom(0L, keep = file) }
-            show(outcome)
-        }
-    }
+    fun loadCopy() = previews.loadCopy()
 
     /** The copy of [node], when it's the file inside an archive whose details are shown and it has been read out of it. */
     private fun archiveCopyOf(node: StorageNode): String? {
@@ -431,96 +226,6 @@ class FilesViewModel(
             type.startsWith("audio/") -> MediaCovers.audioCoverUrl(copy, fallback = null, version = null)
             type.startsWith("video/") -> MediaCovers.videoFrameUrl(copy, fallback = null, version = null)
             else -> null
-        }
-    }
-
-    /** Keeps the cache of PDFs to the last few opened, [keep] (the one just loaded) among them. */
-    private fun trimPdfCache(folder: File, keep: File) {
-        folder.listFiles { it: File -> it.extension == "pdf" && it != keep }
-            ?.sortedByDescending { it.lastModified() }
-            ?.drop(PDF_CACHE_KEPT - 1)
-            ?.forEach { it.delete() }
-    }
-
-    /** Reads the file from the provider, as the file id or the path it has. */
-    private suspend fun downloadNodeTo(
-        node: StorageNode,
-        outputStream: OutputStream,
-        onProgress: (Long, Long?) -> Unit
-    ): ApiResponse<Long> = downloadNode(provider(), node, outputStream, application.resources, onProgress)
-
-    /**
-     * Loads the text of [fileInfo] for its preview, up to [limit] bytes: a bigger one says so, and (under the limit of
-     * [loadWholeText]) that it can be loaded anyway.
-     */
-    private fun fetchTextFilePreviewContent(fileInfo: StorageNode, limit: Int = MAX_TEXT_PREVIEW_FETCH_SIZE_BYTES) {
-        previewJob?.cancel()
-        // Not text: nothing to say about it (the details show the file's kind already), but the text of the previous file
-        // mustn't stay on screen
-        if (!isTextFile(fileInfo.name, fileInfo.previewMimeType())) {
-            _uiState.update { it.copy(isLoadingTextPreview = false, textPreviewContent = null, textPreviewFullContent = null, textPreviewErrorMessage = null, textPreviewCanLoadAnyway = false) }
-            return
-        }
-
-        val maxSize = formatSize(limit.toLong())
-        val size = fileInfo.size ?: 0L
-        val canLoadAnyway = limit < MAX_TEXT_LOAD_ANYWAY_BYTES && size <= MAX_TEXT_LOAD_ANYWAY_BYTES
-        if (size > limit) {
-            _uiState.update {
-                it.copy(
-                    isLoadingTextPreview = false, textPreviewContent = null, textPreviewFullContent = null,
-                    textPreviewErrorMessage = application.getString(R.string.files_too_big_to_preview_max, maxSize),
-                    textPreviewCanLoadAnyway = canLoadAnyway
-                )
-            }
-            return
-        }
-
-        _uiState.update { it.copy(isLoadingTextPreview = true, textPreviewContent = null, textPreviewFullContent = null, textPreviewErrorMessage = null, textPreviewCanLoadAnyway = false) }
-        previewJob = viewModelScope.launch {
-            // Capped as well: a host which doesn't tell the size (or tells it wrong) mustn't fill the memory with a huge file
-            val bytes = ByteArrayOutputStream()
-            val buffer = LimitedOutputStream(bytes, limit.toLong())
-            val response = try {
-                downloadNodeTo(fileInfo, buffer) { _, _ -> }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // The cap stops the copy by throwing, whichever way the host passes that on
-                ApiResponse.Error(ProviderError("preview_failed", e.message.orEmpty()))
-            }
-            if (buffer.overflowed) {
-                _uiState.update {
-                    it.copy(
-                        isLoadingTextPreview = false,
-                        textPreviewErrorMessage = application.getString(R.string.files_too_big_to_preview_max, maxSize),
-                        textPreviewCanLoadAnyway = limit < MAX_TEXT_LOAD_ANYWAY_BYTES
-                    )
-                }
-                return@launch
-            }
-            when (response) {
-                is ApiResponse.Success -> {
-                    val content = bytes.toString(Charsets.UTF_8.name())
-                    // The preview on the page shows the start, cut at a line; the fullscreen view the whole file
-                    val start = if (content.length > MAX_TEXT_PREVIEW_DISPLAY_LENGTH) {
-                        content.substring(0, MAX_TEXT_PREVIEW_DISPLAY_LENGTH).substringBeforeLast('\n')
-                    } else {
-                        content
-                    }
-                    _uiState.update {
-                        it.copy(isLoadingTextPreview = false, textPreviewContent = start, textPreviewFullContent = content)
-                    }
-                }
-                is ApiResponse.Error -> {
-                    _uiState.update {
-                        it.copy(
-                            isLoadingTextPreview = false,
-                            textPreviewErrorMessage = response.error.message.ifBlank { application.getString(R.string.files_error_fetching_text_preview) }
-                        )
-                    }
-                }
-            }
         }
     }
 
@@ -660,7 +365,7 @@ class FilesViewModel(
         }
         fileInfoJob?.cancel()
         _uiState.update { it.copy(isLoadingFileInfo = true, fileInfo = null, fileInfoErrorMessage = null) }
-        clearTextPreviewStates()
+        previews.clear()
         fileInfoJob = viewModelScope.launch {
             val store = provider().fileStore
             if (store == null) {
@@ -740,7 +445,7 @@ class FilesViewModel(
                     fileInfoErrorMessage = application.getString(R.string.files_folders_have_no_file_details)
                 )
             }
-            clearTextPreviewStates()
+            previews.clear()
             return
         }
         _uiState.update {
@@ -762,30 +467,30 @@ class FilesViewModel(
      */
     private fun showPreview(node: StorageNode) {
         if (dataSaver.holdPreviews.value) {
-            clearTextPreviewStates()
+            previews.clear()
             _uiState.update { it.copy(previewHeld = true) }
             return
         }
         _uiState.update { it.copy(previewHeld = false) }
-        fetchTextFilePreviewContent(node)
-        fetchPdfPreview(node)
-        fetchArchiveMedia(node)
+        previews.loadText(node)
+        previews.loadPdf(node)
+        previews.loadArchiveMedia(node)
         archiveRefOf(node)?.let { loadArchive(it) }
     }
 
     /** Loads a text that's too big for the preview anyway, up to [MAX_TEXT_LOAD_ANYWAY_BYTES]: asked for in its details. */
     fun loadWholeText() {
-        uiState.value.fileInfo?.let { fetchTextFilePreviewContent(it, limit = MAX_TEXT_LOAD_ANYWAY_BYTES) }
+        uiState.value.fileInfo?.let { previews.loadText(it, limit = MAX_TEXT_LOAD_ANYWAY_BYTES) }
     }
 
     /** Loads the preview the data saver held back, see [showPreview]. */
     fun loadPreview() {
         val node = uiState.value.fileInfo ?: return
         _uiState.update { it.copy(previewHeld = false) }
-        fetchTextFilePreviewContent(node)
+        previews.loadText(node)
         // The held preview said how big the file is, and was tapped anyway
-        fetchPdfPreview(node, asked = true)
-        fetchArchiveMedia(node, asked = true)
+        previews.loadPdf(node, asked = true)
+        previews.loadArchiveMedia(node, asked = true)
     }
 
     fun clearFileInfoDisplay() {
@@ -793,7 +498,7 @@ class FilesViewModel(
         archiveJob?.cancel()
         appSettings.openedFile = null
         _uiState.update { it.copy(fileInfo = null, isLoadingFileInfo = false, archive = null, previewHeld = false) }
-        clearTextPreviewStates()
+        previews.clear()
     }
 
 
@@ -851,7 +556,7 @@ class FilesViewModel(
                 is ApiResponse.Success -> {
                     downloadManager.forget(listOf(node.key))
                     val openedFileDeleted = _uiState.value.fileInfo?.key == node.key
-                    if (openedFileDeleted) clearTextPreviewStates()
+                    if (openedFileDeleted) previews.clear()
                     _uiState.update {
                         it.copy(
                             isLoadingDeleteFile = false,
@@ -987,10 +692,9 @@ class FilesViewModel(
      * Ends an action on several files: reports how it went (a partial failure may still have changed something), and lets
      * the other screens reload what it may have changed.
      */
-    private fun finishBulkOperation(message: String?, error: String? = null) {
+    private fun finishBulkOperation(message: String) {
         _uiState.update { it.copy(isBulkOperationRunning = false) }
-        message?.let { messages.show(it, long = true) }
-        error?.let { messages.show(it, long = true) }
+        messages.show(message, long = true)
         contentChanges.notifyChanged()
     }
 
@@ -1018,52 +722,15 @@ class FilesViewModel(
                     fileInfo = if (openedFileDeleted) null else it.fileInfo
                 )
             }
-            if (failures.isEmpty()) {
-                finishBulkOperation(if (deletedKeys.size == 1) application.getString(R.string.files_file_deleted) else application.getString(R.string.files_files_deleted, deletedKeys.size))
-            } else {
-                finishBulkOperation(null, application.getString(R.string.files_deleted_of_files_failed, deletedKeys.size, targets.size, failureSummary(failures)))
-            }
+            finishBulkOperation(
+                when {
+                    failures.isNotEmpty() -> application.getString(R.string.files_deleted_of_files_failed, deletedKeys.size, targets.size, failureSummary(failures))
+                    deletedKeys.size == 1 -> application.getString(R.string.files_file_deleted)
+                    else -> application.getString(R.string.files_files_deleted, deletedKeys.size)
+                }
+            )
         }
     }
-
-    /** Copies the files into a folder, this is a single request for any number of files. */
-    fun addFilesToFilesystem(fileIds: List<String>, directoryPath: String) {
-        val ids = fileIds.distinct()
-        if (ids.isEmpty() || !beginBulkOperation()) return
-        viewModelScope.launch {
-            val browse = provider().browse
-            val response = browse?.importFiles(directoryPath, ids)
-                ?: ApiResponse.Error(ProviderError(ErrorCodes.NOT_SUPPORTED, application.getString(R.string.files_this_host_can_t_add)))
-            when (response) {
-                is ApiResponse.Success -> finishBulkOperation(
-                    (if (ids.size == 1) application.getString(R.string.files_file_added_to) else application.getString(R.string.files_files_added_to, ids.size)) + directoryPath.trim('/')
-                )
-                is ApiResponse.Error -> finishBulkOperation(
-                    null, application.getString(R.string.files_could_not_add_the_files, response.error.message.ifBlank { application.getString(R.string.common_unknown_error_lower) })
-                )
-            }
-        }
-    }
-
-    fun createListFromFiles(fileIds: List<String>, title: String) {
-        val ids = fileIds.distinct()
-        if (ids.isEmpty() || !beginBulkOperation()) return
-        viewModelScope.launch {
-            val lists = provider().lists
-            val response = lists?.create(title, ids)
-                ?: ApiResponse.Error(ProviderError(ErrorCodes.NOT_SUPPORTED, application.getString(R.string.files_this_host_has_no_lists)))
-            when (response) {
-                is ApiResponse.Success -> finishBulkOperation(application.getString(R.string.files_list_created) + linkSuffix(response.data))
-                is ApiResponse.Error -> finishBulkOperation(
-                    null, application.getString(R.string.files_could_not_create_the_list, response.error.message.ifBlank { application.getString(R.string.common_unknown_error_lower) })
-                )
-            }
-        }
-    }
-
-    /** A link to a list, for the hosts that have one; the id on its own otherwise. */
-    private fun linkSuffix(listId: String): String =
-        provider().listShareUrl(listId)?.let { ": $it" } ?: "."
 
     /** The lists of the user which can be changed, for choosing the list to add files to. */
     suspend fun loadEditableLists(): ApiResponse<List<FileList>> {
@@ -1075,111 +742,25 @@ class FilesViewModel(
         }
     }
 
+    /** Copies the files into a folder, this is a single request for any number of files. */
+    fun addFilesToFilesystem(fileIds: List<String>, directoryPath: String) =
+        changeFiles(fileIds) { ids -> listEditor.addToFolder(directoryPath, ids) }
+
+    fun createListFromFiles(fileIds: List<String>, title: String) = changeFiles(fileIds) { ids -> listEditor.create(title, ids) }
+
     /** Adds files to a list; files which are in it already stay where they are. */
-    fun addFilesToList(list: FileList, fileIds: List<String>) {
-        val newIds = fileIds.distinct()
-        if (newIds.isEmpty() || !beginBulkOperation()) return
-        viewModelScope.launch {
-            var added = 0
-            val result = rewriteList(list) { current ->
-                (current + newIds).distinct().also { added = it.size - current.size }
-            }
-            finishListOperation(result) {
-                when {
-                    added == 0 -> application.getString(R.string.files_everything_was_in_already, list.title)
-                    added == 1 -> application.getString(R.string.files_1_file_added_to, list.title)
-                    else -> application.getString(R.string.files_files_added_to_2, added, list.title)
-                } + it
-            }
-        }
-    }
+    fun addFilesToList(list: FileList, fileIds: List<String>) = changeFiles(fileIds) { ids -> listEditor.add(list, ids) }
 
     /**
      * Removes files from a list, a list can't be empty so removing all of its files deletes the list. Files
      * are only taken out of the list, they are not deleted.
      */
-    fun removeFilesFromList(list: FileList, fileIds: List<String>) {
-        val removeIds = fileIds.toSet()
-        if (removeIds.isEmpty() || !beginBulkOperation()) return
-        viewModelScope.launch {
-            var removed = 0
-            val result = rewriteList(list) { current ->
-                current.filterNot { it in removeIds }.also { removed = current.size - it.size }
-            }
-            finishListOperation(result) {
-                when {
-                    result is ListRewrite.Deleted -> application.getString(R.string.files_the_list_was_deleted_it, list.title)
-                    removed == 1 -> application.getString(R.string.files_1_file_removed_from, list.title)
-                    else -> application.getString(R.string.files_files_removed_from, removed, list.title)
-                } + it
-            }
-        }
-    }
+    fun removeFilesFromList(list: FileList, fileIds: List<String>) = changeFiles(fileIds) { ids -> listEditor.remove(list, ids) }
 
-    private sealed class ListRewrite {
-        object Updated : ListRewrite()
-        object Deleted : ListRewrite()
-        /** The list was replaced by a new one with another id, see [rewriteList]. */
-        class Replaced(val newId: String) : ListRewrite()
-        class Failed(val message: String) : ListRewrite()
-    }
-
-    /**
-     * Gives a list other files: the current files are fetched, [transform] makes the new list of ids out of
-     * them, and the list is changed in place. If the host doesn't accept that, the list is rebuilt: a new list
-     * with the same title is created first and only when that worked the old one is deleted, so nothing is lost
-     * when a step fails. A rebuilt list has a new id, so its old links stop working.
-     */
-    private suspend fun rewriteList(list: FileList, transform: (current: List<String>) -> List<String>): ListRewrite {
-        val lists = provider().lists ?: return ListRewrite.Failed(application.getString(R.string.files_this_host_has_no_lists))
-        val current = when (val response = lists.listContents(list.id)) {
-            is ApiResponse.Success -> response.data.files.mapNotNull { it.ref.id }
-            is ApiResponse.Error -> return ListRewrite.Failed(application.getString(R.string.files_could_not_read_the_list, response.error.message))
-        }
-        val newIds = transform(current)
-        if (newIds == current) return ListRewrite.Updated
-        if (newIds.isEmpty()) {
-            return when (val response = lists.delete(list.id)) {
-                is ApiResponse.Success -> ListRewrite.Deleted
-                is ApiResponse.Error -> ListRewrite.Failed(application.getString(R.string.files_could_not_delete_the_list, response.error.message))
-            }
-        }
-
-        val updateError = when (val response = lists.update(list.id, list.title, newIds)) {
-            is ApiResponse.Success -> return ListRewrite.Updated
-            is ApiResponse.Error -> response.error
-        }
-        // These say the request itself is the problem (or it never arrived), a rebuilt list would fail or be a copy
-        val code = updateError.code
-        if (ErrorCodes.isNetworkError(code) ||
-            code in setOf(ErrorCodes.FORBIDDEN, ErrorCodes.AUTHENTICATION_REQUIRED, ErrorCodes.API_KEY_MISSING)
-        ) {
-            return ListRewrite.Failed(application.getString(R.string.files_could_not_change_the_list, updateError.message))
-        }
-
-        val newId = when (val created = lists.create(list.title, newIds)) {
-            is ApiResponse.Success -> created.data
-            is ApiResponse.Error -> return ListRewrite.Failed(application.getString(R.string.files_could_not_change_the_list, created.error.message))
-        }
-        return when (val deleted = lists.delete(list.id)) {
-            is ApiResponse.Success -> ListRewrite.Replaced(newId)
-            is ApiResponse.Error -> ListRewrite.Failed(
-                application.getString(R.string.files_saved_as_a_new_list, deleted.error.message)
-            )
-        }
-    }
-
-    /** Publishes the outcome of a list change; [message] gets the extra text which goes with the outcome. */
-    private fun finishListOperation(result: ListRewrite, message: (extra: String) -> String) {
-        when (result) {
-            is ListRewrite.Failed -> finishBulkOperation(null, result.message)
-            is ListRewrite.Replaced -> finishBulkOperation(
-                message(
-                    provider().listShareUrl(result.newId)?.let { application.getString(R.string.files_the_list_has_a_new, it) }
-                        ?: application.getString(R.string.files_the_list_has_a_new_2, result.newId)
-                )
-            )
-            else -> finishBulkOperation(message(""))
-        }
+    /** Runs [change] of the files with [fileIds], if there are any, and reports how it went. */
+    private fun changeFiles(fileIds: List<String>, change: suspend (ids: List<String>) -> String) {
+        val ids = fileIds.distinct()
+        if (ids.isEmpty() || !beginBulkOperation()) return
+        viewModelScope.launch { finishBulkOperation(change(ids)) }
     }
 }

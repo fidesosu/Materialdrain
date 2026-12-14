@@ -60,10 +60,10 @@ data class FilesUiState(
     // The data saver holds the preview back (see DataSaver): nothing of it is loaded until loadPreview
     val previewHeld: Boolean = false,
 
-    // A PDF's preview, see fetchPdfPreview
+    // A PDF's preview, see FilePreviewLoader.loadPdf
     val pdfPreview: FileCopyState? = null,
 
-    // The copy of a picture, song or video inside an archive, which its preview shows, see fetchArchiveMedia
+    // The copy of a picture, song or video inside an archive, which its preview shows, see FilePreviewLoader.loadArchiveMedia
     val archiveMedia: FileCopyState? = null,
 
     // An action on several files at once (delete, add to filesystem, create list) is running; its outcome goes to the

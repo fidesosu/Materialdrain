@@ -5,7 +5,6 @@ import tools.senko.materialdrain.archive.isInArchive
 import tools.senko.materialdrain.archive.browseOf
 import tools.senko.materialdrain.archive.ArchivePath
 import tools.senko.materialdrain.archive.ArchiveIndexes
-import tools.senko.materialdrain.provider.api.ErrorCodes
 import android.app.Application
 import android.content.Context
 import android.net.Uri
@@ -13,11 +12,7 @@ import android.os.SystemClock
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.StateFlow
@@ -27,7 +22,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import tools.senko.materialdrain.ContentChanges
 import tools.senko.materialdrain.UiMessages
@@ -45,13 +39,7 @@ import tools.senko.materialdrain.provider.api.StorageNode
 import tools.senko.materialdrain.provider.api.StorageProvider
 import tools.senko.materialdrain.settings.AppSettings
 import tools.senko.materialdrain.settings.isSearchIndex
-import tools.senko.materialdrain.transfer.TransferInfo
-import tools.senko.materialdrain.transfer.TransferKind
-import tools.senko.materialdrain.transfer.TransferOutcome
 import tools.senko.materialdrain.transfer.TransferRegistry
-import tools.senko.materialdrain.transfer.TransferSpeedTracker
-import tools.senko.materialdrain.transfer.estimateEtaSeconds
-import tools.senko.materialdrain.util.readContentUriInfo
 import tools.senko.materialdrain.R
 import androidx.annotation.PluralsRes
 
@@ -95,14 +83,16 @@ class FilesystemViewModel(
     /** The folder [displayedChildren] are of: they come a moment after a folder is opened, as they're sorted first. */
     val displayedPath: StateFlow<String> = _displayedPath.asStateFlow()
 
-    private val _uploadProgress = MutableStateFlow<FilesystemUploadProgress?>(null)
-    /**
-     * The upload into the current folder, null when none runs. Kept out of [uiState]: it changes with every progress tick,
-     * and the screens which only read the UI state shouldn't be redrawn for each of those.
-     */
-    val uploadProgress: StateFlow<FilesystemUploadProgress?> = _uploadProgress.asStateFlow()
+    private val uploader = FilesystemUploader(
+        application, viewModelScope, _uiState, transfers, appSettings, messages, ::provider, ::currentDir,
+        whenUploaded = { dir ->
+            forgetFolderTree()
+            if (currentDir() == dir) fetchPathContent(dir)
+        }
+    )
 
-    private var uploadJob: Job? = null
+    /** The upload into the current folder, see [FilesystemUploader.progress]. */
+    val uploadProgress: StateFlow<FilesystemUploadProgress?> get() = uploader.progress
 
     // --- Searching the folder tree ---
 
@@ -119,8 +109,6 @@ class FilesystemViewModel(
     // By path, of this tab's host; dropped with folderCache, whenever something may have changed
     private val listedFolders = ConcurrentHashMap<String, ListedFolder>()
     private var listingJob: Job? = null
-    private val speedTracker = TransferSpeedTracker()
-    private var nextTransferNumber = 0
 
     // ---- The host and tab this browser is for (see bind) ----
 
@@ -608,9 +596,9 @@ class FilesystemViewModel(
             var succeeded = 0
             val failures = mutableListOf<String>()
             for (entry in entries) {
-                when (val response = modifying { operation(browse, entry) }) {
+                when (val response = changing(application.resources) { operation(browse, entry) }) {
                     is ApiResponse.Success -> succeeded++
-                    is ApiResponse.Error -> failures.add("${entry.name}: ${describeError(response.error)}")
+                    is ApiResponse.Error -> failures.add("${entry.name}: ${response.error.filesystemText(application.resources)}")
                 }
             }
             _uiState.update { it.copy(isModifying = false) }
@@ -655,8 +643,6 @@ class FilesystemViewModel(
 
     private fun currentDir(): String = normalizePath(_uiState.value.currentPath, rootPath(provider()))
 
-    private fun joinPath(dir: String, name: String) = if (dir.isEmpty()) name else "$dir/$name"
-
     private fun isValidNodeName(name: String) = name.isNotEmpty() && !name.contains('/') && name != "." && name != ".."
 
     private fun runModification(operation: suspend (browse: BrowseOps?) -> ApiResponse<Unit>) {
@@ -665,32 +651,16 @@ class FilesystemViewModel(
         val dir = currentDir()
         _uiState.update { it.copy(isModifying = true) }
         viewModelScope.launch {
-            val response = modifying { operation(browse) }
+            val response = changing(application.resources) { operation(browse) }
             _uiState.update { it.copy(isModifying = false) }
             when (response) {
                 is ApiResponse.Success -> messages.show(application.getString(R.string.filesystem_done))
-                is ApiResponse.Error -> messages.show(describeError(response.error), long = true)
+                is ApiResponse.Error -> messages.show(response.error.filesystemText(application.resources), long = true)
             }
             forgetFolderTree()
             fetchPathContent(dir)
         }
     }
-
-    /**
-     * Runs one change on the host (delete, rename, move, new folder). Never throws but for a cancel: a failure of the host
-     * or the network is an error result, so it's reported, and in a batch the next items still go, instead of the app
-     * crashing on it.
-     */
-    private suspend fun modifying(operation: suspend () -> ApiResponse<Unit>): ApiResponse<Unit> =
-        try {
-            operation()
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            currentCoroutineContext().ensureActive()
-            ProviderLog.e("Filesystem", "a change failed: ${e.message}", e)
-            ApiResponse.Error(ProviderError(ErrorCodes.NETWORK_ERROR, e.message ?: application.getString(R.string.files_the_host_couldn_t_be)))
-        }
 
     private fun notBrowsable(): ApiResponse<Unit> = ApiResponse.Error(ProviderError("not_browsable", application.getString(R.string.filesystem_this_host_can_t_browse)))
 
@@ -703,175 +673,16 @@ class FilesystemViewModel(
         messages.show(message, long = true)
     }
 
-    private fun describeError(error: ProviderError): String {
-        val hint = when (error.code) {
-            "node_already_exists", ErrorCodes.ALREADY_EXISTS -> application.getString(R.string.filesystem_an_item_with_this_name)
-            ErrorCodes.DIRECTORY_NOT_EMPTY -> application.getString(R.string.filesystem_the_folder_is_not_empty)
-            "permission_denied", ErrorCodes.ACCESS_DENIED -> application.getString(R.string.filesystem_you_don_t_have_permission)
-            "path_not_found", ErrorCodes.NOT_FOUND -> application.getString(R.string.filesystem_the_path_does_not_exist)
-            "cannot_modify_root_dir" -> application.getString(R.string.filesystem_the_root_folder_can_t)
-            "circular_dependency" -> application.getString(R.string.filesystem_a_folder_can_t_be)
-            ErrorCodes.AUTHENTICATION_REQUIRED -> application.getString(R.string.filesystem_log_in_or_check_your)
-            "user_out_of_space" -> application.getString(R.string.filesystem_your_account_has_run_out)
-            "list_file_not_found" -> application.getString(R.string.filesystem_one_of_the_file_ids)
-            else -> null
-        }
-        return hint ?: error.message.ifBlank { application.getString(R.string.filesystem_unknown_error) }
-    }
+    // --- Uploading (see FilesystemUploader) ---
 
-    // --- Uploading ---
-
-    fun onFilesPickedForUpload(uris: List<Uri>, context: Context) {
-        if (uris.isEmpty() || _uploadProgress.value != null) return
-        // Where they go is settled now: another folder may be opened before the upload starts
-        val dir = currentDir()
-        viewModelScope.launch {
-            val items = withContext(Dispatchers.IO) {
-                uris.map { uri ->
-                    val info = readContentUriInfo(context, uri)
-                    FilesystemUploadItem(
-                        uri = uri,
-                        name = (info.displayName ?: uri.lastPathSegment ?: "upload_${System.currentTimeMillis()}").replace('/', '_'),
-                        sizeBytes = info.sizeBytes,
-                        lastModifiedMillis = info.lastModifiedMillis
-                    )
-                }.let { picked ->
-                    // They go one after another anyway: in the order they were last changed, oldest first, when that's
-                    // set (files whose date Android doesn't know go last, as they were picked)
-                    if (appSettings.uploadInModifiedOrder.value) picked.sortedBy { it.lastModifiedMillis ?: Long.MAX_VALUE } else picked
-                }
-            }
-            val existing = namesIn(dir) ?: return@launch
-            val conflicts = takenNames(items.map { it.name }, existing, ignoresCase())
-            val pending = PendingFilesystemUpload(dir, items, conflicts, existing)
-            if (conflicts.isEmpty()) startUpload(pending, keepBoth = false) else _uiState.update { it.copy(pendingUpload = pending) }
-        }
-    }
-
-    /** The names in the folder [dir], which the files to upload are checked against; null (and said so) when it can't be listed. */
-    private suspend fun namesIn(dir: String): List<String>? {
-        val shown = _uiState.value
-        if (currentDir() == dir && !shown.isLoading && shown.errorMessage == null) return shown.children.map { it.name }
-        // Not listed yet, or not the folder that's open any more: what's shown would say that every name is free
-        val browse = provider().browse ?: return null
-        var names: List<String>? = null
-        val response = modifying {
-            when (val listing = browse.list(dir)) {
-                is ApiResponse.Success -> {
-                    names = listing.data.children.map { it.name }
-                    ApiResponse.Success(Unit)
-                }
-                is ApiResponse.Error -> listing
-            }
-        }
-        if (response is ApiResponse.Error) reportOperationError(describeError(response.error))
-        return names
-    }
-
-    /** Whether the host takes "Photo.jpg" and "photo.jpg" for the same file, as SMB shares do. */
-    private fun ignoresCase(): Boolean = provider().kind == ProviderKind.SMB
+    fun onFilesPickedForUpload(uris: List<Uri>, context: Context) = uploader.onFilesPicked(uris, context)
 
     /** Uploads the files which waited: over the ones already there, or with [keepBoth] beside them under a free name. */
-    fun confirmPendingUpload(keepBoth: Boolean) {
-        val pending = _uiState.value.pendingUpload ?: return
-        _uiState.update { it.copy(pendingUpload = null) }
-        startUpload(pending, keepBoth)
-    }
+    fun confirmPendingUpload(keepBoth: Boolean) = uploader.confirmPending(keepBoth)
 
-    fun cancelPendingUpload() {
-        _uiState.update { it.copy(pendingUpload = null) }
-    }
+    fun cancelPendingUpload() = uploader.cancelPending()
 
-    fun cancelUpload() {
-        uploadJob?.cancel()
-    }
-
-    private fun startUpload(pending: PendingFilesystemUpload, keepBoth: Boolean) {
-        // Another one may have started while this one's folder was listed
-        if (_uploadProgress.value != null) return
-        val browse = provider().browse ?: return
-        val dir = pending.dir
-        val names = uploadNames(pending.items.map { it.name }, pending.existingNames, keepBoth, ignoresCase())
-        val items = pending.items.zip(names) { item, name -> item.copy(name = name) }
-        val totalBytes = items.sumOf { it.sizeBytes ?: 0L }.takeIf { it > 0 && items.all { item -> item.sizeBytes != null } }
-        speedTracker.reset()
-        _uploadProgress.value = FilesystemUploadProgress(items.first().name, 1, items.size, 0L, totalBytes)
-
-        val transferId = "filesystem-upload-${nextTransferNumber++}"
-        transfers.start(
-            TransferInfo(transferId, TransferKind.UPLOAD, if (items.size == 1) items.first().name else application.resources.getQuantityString(R.plurals.common_files, items.size, items.size), totalBytes = totalBytes),
-            onCancel = { cancelUpload() }
-        )
-
-        uploadJob = viewModelScope.launch {
-            var completedBytes = 0L
-            val failures = mutableListOf<String>()
-            var uploaded = 0
-            var outcome = TransferOutcome.FAILED
-            var outcomeMessage: String? = null
-            val job = coroutineContext[Job]
-            try {
-                items.forEachIndexed { index, item ->
-                    val response = uploadOne(browse, joinPath(dir, item.name), item.uri) { sent ->
-                        // Called from inside the host's sending loop: a cancelled upload stops there
-                        if (job?.isActive == false) throw kotlinx.coroutines.CancellationException(application.getString(R.string.filesystem_the_upload_was_cancelled))
-                        val overall = completedBytes + sent
-                        val speed = speedTracker.update(overall)
-                        transfers.progress(transferId, overall, totalBytes, speed, estimateEtaSeconds(totalBytes, overall, speed))
-                        _uploadProgress.value = FilesystemUploadProgress(
-                            currentFileName = item.name,
-                            currentIndex = index + 1,
-                            totalFiles = items.size,
-                            uploadedBytes = overall,
-                            totalBytes = totalBytes,
-                            bytesPerSecond = speed,
-                            etaSeconds = estimateEtaSeconds(totalBytes, overall, speed)
-                        )
-                    }
-                    completedBytes += item.sizeBytes ?: 0L
-                    // A host which reports the connection cut under a cancelled upload as an error: that's the cancel
-                    ensureActive()
-                    when (response) {
-                        is ApiResponse.Success -> uploaded++
-                        is ApiResponse.Error -> failures.add("${item.name}: ${describeError(response.error)}")
-                    }
-                }
-                if (failures.isEmpty()) {
-                    outcome = TransferOutcome.COMPLETED
-                    outcomeMessage = if (uploaded == 1) application.getString(R.string.filesystem_1_file_was_uploaded_to, dir) else application.getString(R.string.filesystem_files_were_uploaded_to, uploaded, dir)
-                } else {
-                    outcomeMessage = application.getString(R.string.filesystem_of_uploads_failed, failures.size, items.size, failures.first())
-                }
-                _uploadProgress.value = null
-                if (uploaded > 0) messages.show(if (uploaded == 1) application.getString(R.string.filesystem_1_file_uploaded) else application.getString(R.string.filesystem_files_uploaded, uploaded))
-                if (failures.isNotEmpty()) messages.show(failures.joinToString("\n"), long = true)
-            } catch (e: CancellationException) {
-                outcome = TransferOutcome.CANCELLED
-                _uploadProgress.value = null
-                messages.show(if (uploaded > 0) application.getString(R.string.filesystem_cancelled_after_uploads, uploaded) else application.getString(R.string.filesystem_upload_cancelled))
-                throw e
-            } finally {
-                transfers.finish(transferId, outcome, outcomeMessage)
-                forgetFolderTree()
-                if (currentDir() == dir) fetchPathContent(dir)
-            }
-        }
-    }
-
-    /**
-     * Uploads one file to [path]. Never throws but for a cancel: a failure of the host or the network is an error result,
-     * like any the host reports itself, so it fails that file and the next ones still go.
-     */
-    private suspend fun uploadOne(browse: BrowseOps, path: String, uri: Uri, onProgress: (sent: Long) -> Unit): ApiResponse<StorageNode> =
-        try {
-            browse.upload(path, uri, application, makeParents = false) { sent, _ -> onProgress(sent) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            currentCoroutineContext().ensureActive()
-            ProviderLog.e("Filesystem", "uploading to '$path' failed: ${e.message}", e)
-            ApiResponse.Error(ProviderError("upload_failed", e.message ?: application.getString(R.string.filesystem_the_upload_failed)))
-        }
+    fun cancelUpload() = uploader.cancel()
 
     companion object {
         /** The id of a host's Filesystem tab when its config gives it none (see ScreenConfig.tabId). */

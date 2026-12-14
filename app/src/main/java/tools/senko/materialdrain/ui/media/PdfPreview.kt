@@ -104,8 +104,8 @@ private interface PdfPages {
 }
 
 /**
- * A PDF opened with Android's own [PdfRenderer] (which needs the whole file on the device, see FilesViewModel's
- * fetchPdfPreview). It draws one page at a time, so [render] waits its turn; the sizes of the pages are read once when
+ * A PDF opened with Android's own [PdfRenderer] (which needs the whole file on the device, see
+ * FilePreviewLoader.loadPdf). It draws one page at a time, so [render] waits its turn; the sizes of the pages are read once when
  * it's opened, so the pages take their place before they're drawn.
  */
 private class PdfDocument(file: File) : PdfPages {
