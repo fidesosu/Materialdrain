@@ -1,5 +1,14 @@
 package tools.senko.materialdrain.browser
 
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.FilterChip
+import tools.senko.materialdrain.provider.api.StorageRef
+import tools.senko.materialdrain.provider.api.FileList
+import tools.senko.materialdrain.Screen
+import tools.senko.materialdrain.Tab
+import tools.senko.materialdrain.search.HitPlace
+import tools.senko.materialdrain.search.SearchCandidates
+import tools.senko.materialdrain.search.SearchHit
 import tools.senko.materialdrain.ui.theme.AppShapes
 import android.os.Build
 import androidx.compose.animation.core.Spring
@@ -711,6 +720,12 @@ private fun FloatingCardButton(
 private const val BLURRED_DIM_AMOUNT = 0.25f
 
 /**
+ * What a search looks through: the page it was opened on, called [page], or [everywhere] (see GlobalSearch), chosen with
+ * chips under what's typed. Only with Global Search on (in the settings).
+ */
+class SearchScope(val page: String, val everywhere: Boolean, val onChange: (everywhere: Boolean) -> Unit)
+
+/**
  * Searching the list a browse screen shows: a compact card near the top of the screen, opened by the magnifier in the
  * top bar (see App.kt). While it's open the list behind it stays as it was: the matches of what's typed float under the
  * card as their own cards (see [SearchResultStack]), and tapping one opens it. The search key only puts the keyboard
@@ -720,24 +735,26 @@ private const val BLURRED_DIM_AMOUNT = 0.25f
  * Its own window: the screen underneath is blurred by App.kt while this is open (Android 12 and up), and the
  * dialog's own dim is lightened to match; before Android 12 the dim is all there is.
  *
- * @param candidates what can match, in no particular order: they're sorted by [order] once matched
+ * @param candidates what can match, in no particular order: the matches are sorted by [order]
  * @param resultLimit the most matches shown, 0 for all (see AppSettings.searchResultLimit)
  * @param locationOf where a match is, for matches outside the open folder; null when it's right there
  * @param status a line about the search itself, e.g. that subfolders are still being looked through
+ * @param scope the choice of what's looked through; null where there's none
  */
 @Composable
 fun SearchModal(
     query: String,
     onQueryChange: (String) -> Unit,
-    candidates: List<StorageNode>,
+    candidates: SearchCandidates,
     order: Comparator<StorageNode>,
     resultLimit: Int,
-    thumbnailFor: (StorageNode) -> String?,
+    thumbnailFor: (SearchHit) -> String?,
     placeholder: String,
-    onResultClick: (StorageNode) -> Unit,
+    onResultClick: (SearchHit) -> Unit,
     onDismiss: () -> Unit,
-    locationOf: (StorageNode) -> String? = { null },
-    status: String? = null
+    locationOf: (SearchHit) -> String? = { null },
+    status: String? = null,
+    scope: SearchScope? = null
 ) {
     // The cursor starts at the end of a query that's already there, so it can just be typed on
     var fieldValue by remember { mutableStateOf(TextFieldValue(query, selection = TextRange(query.length))) }
@@ -748,7 +765,7 @@ fun SearchModal(
     // hold tens of thousands of files, and they keep coming in while it's being looked through
     // A preview (in Android Studio) shows one frame: its matches are there at once
     val inPreview = LocalInspectionMode.current
-    fun matching(text: String) = candidates.filter { it.name.contains(text, ignoreCase = true) }.sortedWith(order)
+    fun matching(text: String) = candidates.find(text).sortedWith { a, b -> order.compare(a.node, b.node) }
     var matches by remember { mutableStateOf(if (inPreview && query.isNotBlank()) matching(query) else emptyList()) }
     LaunchedEffect(candidates, fieldValue.text, order) {
         val text = fieldValue.text
@@ -830,6 +847,7 @@ fun SearchModal(
                                 .fillMaxWidth()
                                 .focusRequester(focusRequester)
                         )
+                        if (scope != null) ScopeChips(scope)
                         val lines = listOfNotNull(
                             if (fieldValue.text.isNotBlank()) stringResource(R.string.browser_showing_of, matches.size, candidates.size) else null,
                             status
@@ -850,9 +868,9 @@ fun SearchModal(
                     results = shown,
                     thumbnailFor = thumbnailFor,
                     locationOf = locationOf,
-                    onClick = { node ->
+                    onClick = { hit ->
                         onDismiss()
-                        onResultClick(node)
+                        onResultClick(hit)
                     },
                     // The count of more matches below keeps clear of the navigation bar itself
                     bottomPadding = if (moreMatches) 0.dp else bottomInset + 8.dp,
@@ -878,6 +896,28 @@ fun SearchModal(
                     )
                 }
             }
+        }
+    }
+}
+
+/** The choice of what a search looks through, side by side; a long name (an open list's) is cut off before the other's. */
+@Composable
+private fun ScopeChips(scope: SearchScope) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, bottom = 4.dp)
+    ) {
+        listOf(false to scope.page, true to stringResource(R.string.browser_everywhere)).forEach { (everywhere, label) ->
+            val chosen = scope.everywhere == everywhere
+            FilterChip(
+                selected = chosen,
+                onClick = { if (!chosen) scope.onChange(everywhere) },
+                label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                leadingIcon = if (chosen) {
+                    { Icon(Icons.Filled.Check, contentDescription = null, modifier = Modifier.size(FilterChipDefaults.IconSize)) }
+                } else null,
+                modifier = if (everywhere) Modifier else Modifier.weight(1f, fill = false)
+            )
         }
     }
 }
@@ -973,7 +1013,7 @@ private fun SearchModalPreview() {
         SearchModal(
             query = "s",
             onQueryChange = {},
-            candidates = PreviewSamples.files,
+            candidates = SearchCandidates.of(PreviewSamples.files),
             order = fileComparator(SortableField.NAME, ascending = true),
             resultLimit = 0,
             thumbnailFor = { null },
@@ -981,6 +1021,40 @@ private fun SearchModalPreview() {
             onResultClick = {},
             onDismiss = {},
             status = "Looking through subfolders… 12 so far"
+        )
+    }
+}
+
+/** Searching everywhere, on every host: each match says where it is. */
+@ScreenPreviews
+@Composable
+private fun SearchEverywherePreview() {
+    val places = listOf(
+        HitPlace("a", "Pixeldrain", Tab(Screen.Files)),
+        HitPlace("a", "Pixeldrain", Tab(Screen.Filesystem), root = "me"),
+        HitPlace("b", "NAS", Tab(Screen.Filesystem), root = "me")
+    )
+    val list = HitPlace("a", "Pixeldrain", Tab(Screen.Lists), FileList("l", "Songs of the summer", fileCount = 32, canEdit = true))
+    val hits = PreviewSamples.files.mapIndexed { index, node ->
+        val place = places[index % places.size]
+        val inFolder = place.tab.screen == Screen.Filesystem
+        SearchHit(if (inFolder) node.copy(ref = StorageRef(path = "me/Photos/2026/${node.name}")) else node, place)
+    } + SearchHit(StorageNode(StorageRef(id = "l"), "Songs of the summer", isDirectory = true), list)
+    val resources = LocalResources.current
+    PreviewTheme {
+        SearchModal(
+            query = "s",
+            onQueryChange = {},
+            candidates = SearchCandidates.ofHits(hits),
+            order = fileComparator(SortableField.NAME, ascending = true),
+            resultLimit = 0,
+            thumbnailFor = { null },
+            placeholder = "Search all hosts",
+            onResultClick = {},
+            onDismiss = {},
+            locationOf = { hit -> hit.place?.let { placeLabel(hit, it, withHost = true, resources) } },
+            status = "Looking through folders… 85 so far",
+            scope = SearchScope("This folder", everywhere = true, onChange = {})
         )
     }
 }

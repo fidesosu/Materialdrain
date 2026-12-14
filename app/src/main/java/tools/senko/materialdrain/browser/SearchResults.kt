@@ -39,8 +39,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import tools.senko.materialdrain.files.key
 import tools.senko.materialdrain.provider.api.StorageNode
+import tools.senko.materialdrain.search.SearchHit
 import tools.senko.materialdrain.ui.components.FileIcon
 import tools.senko.materialdrain.ui.components.fileDetails
 import tools.senko.materialdrain.ui.components.floatingCardColor
@@ -81,7 +81,7 @@ private val PlacementSpring = spring<Float>(dampingRatio = Spring.DampingRatioNo
  * Plain fields rather than state: they only change while the stack is composed, along with the results, or right
  * before the stack is told to recompose (see `removals` below).
  */
-private class ResultSlot(val key: String, var node: StorageNode, grow: Boolean) {
+private class ResultSlot(val key: String, var hit: SearchHit, grow: Boolean) {
     val presence = Animatable(if (grow) 0f else 1f)
     val y = Animatable(0f)
     var placed = false
@@ -97,14 +97,14 @@ private class ResultSlot(val key: String, var node: StorageNode, grow: Boolean) 
  * the others, while the rest glide to their new places over it. The stack's height follows along, so whatever is under
  * it moves smoothly too.
  *
- * @param locationOf where a match is, shown on its card; null when that's where the search was opened
+ * @param locationOf where a match is, as its card says it; null when that's where the search was opened
  */
 @Composable
 internal fun SearchResultStack(
-    results: List<StorageNode>,
-    thumbnailFor: (StorageNode) -> String?,
-    locationOf: (StorageNode) -> String?,
-    onClick: (StorageNode) -> Unit,
+    results: List<SearchHit>,
+    thumbnailFor: (SearchHit) -> String?,
+    locationOf: (SearchHit) -> String?,
+    onClick: (SearchHit) -> Unit,
     modifier: Modifier = Modifier,
     /** Room after the last card, so it can be scrolled clear of what covers the bottom (the navigation bar, the keyboard). */
     bottomPadding: Dp = 0.dp
@@ -119,10 +119,10 @@ internal fun SearchResultStack(
     val changedAt = remember(results) {
         val incoming = results.associateBy { it.key }
         slots.values.toList().forEach { slot ->
-            val node = incoming[slot.key]
+            val hit = incoming[slot.key]
             when {
-                node != null -> {
-                    slot.node = node
+                hit != null -> {
+                    slot.hit = hit
                     if (slot.leaving) {
                         slot.leaving = false
                         leaving.remove(slot)
@@ -159,9 +159,9 @@ internal fun SearchResultStack(
                     val first = ((scroll.value - marginPx) / pitchPx).toInt().coerceIn(0, results.lastIndex)
                     val last = ((scroll.value + viewportPx + marginPx) / pitchPx).toInt().coerceIn(first, results.lastIndex)
                     for (index in first..last) {
-                        val node = results[index]
-                        val slot = slots.getOrPut(node.key) {
-                            ResultSlot(node.key, node, grow = SystemClock.uptimeMillis() - changedAt < ENTER_WINDOW_MILLIS)
+                        val hit = results[index]
+                        val slot = slots.getOrPut(hit.key) {
+                            ResultSlot(hit.key, hit, grow = SystemClock.uptimeMillis() - changedAt < ENTER_WINDOW_MILLIS)
                         }
                         key(slot.key) {
                             ResultSlotCard(slot, index, pitchPx, thumbnailFor, locationOf, onClick) {
@@ -192,9 +192,9 @@ private fun ResultSlotCard(
     slot: ResultSlot,
     index: Int?,
     pitchPx: Float,
-    thumbnailFor: (StorageNode) -> String?,
-    locationOf: (StorageNode) -> String?,
-    onClick: (StorageNode) -> Unit,
+    thumbnailFor: (SearchHit) -> String?,
+    locationOf: (SearchHit) -> String?,
+    onClick: (SearchHit) -> Unit,
     onGone: () -> Unit
 ) {
     DisposableEffect(slot) {
@@ -225,12 +225,13 @@ private fun ResultSlotCard(
             slot.presence.animateTo(1f, EnterSpring)
         }
     }
-    val node = slot.node
+    val hit = slot.hit
     SearchResultCard(
-        node = node,
-        thumbnailUrl = if (node.isDirectory) null else thumbnailFor(node),
-        location = locationOf(node),
-        onClick = { if (!isLeaving) onClick(node) },
+        node = hit.node,
+        thumbnailUrl = if (hit.node.isDirectory) null else thumbnailFor(hit),
+        location = locationOf(hit),
+        isList = hit.place?.list != null && hit.node.isDirectory,
+        onClick = { if (!isLeaving) onClick(hit) },
         modifier = Modifier
             // Leaving cards go beneath, so the ones moving into their place slide over them
             .zIndex(if (isLeaving) 0f else 1f)
@@ -254,6 +255,8 @@ private fun SearchResultCard(
     node: StorageNode,
     thumbnailUrl: String?,
     location: String?,
+    /** A list: not a folder, though it opens like one */
+    isList: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -281,7 +284,7 @@ private fun SearchResultCard(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                val details = listOfNotNull(location?.let { "in $it" }, fileDetails(node.name, node.isDirectory, node.size).ifEmpty { null })
+                val details = listOfNotNull(location, if (isList) null else fileDetails(node.name, node.isDirectory, node.size).ifEmpty { null })
                     .joinToString(" • ")
                 if (details.isNotEmpty()) {
                     Text(
@@ -306,9 +309,9 @@ private fun SearchResultCard(
 private fun SearchResultStackPreview() {
     PreviewTheme(padding = 16.dp) {
         SearchResultStack(
-            results = PreviewSamples.files.take(5),
+            results = PreviewSamples.files.take(5).map { SearchHit(it) },
             thumbnailFor = { null },
-            locationOf = { if (it == PreviewSamples.video) "Holiday photos/2026" else null },
+            locationOf = { if (it.node == PreviewSamples.video) "in Holiday photos/2026" else null },
             onClick = {}
         )
     }

@@ -112,7 +112,7 @@ class FakePixeldrain : Interceptor {
                 """{"lists": [${lists.joinToString { (id, title, ids) -> """{"id": "$id", "title": ${q(title)}, "file_count": ${ids.size}, "can_edit": true, "date_created": "${daysAgo(30)}"}""" }}]}"""
             )
             api.size == 2 && api[0] == "list" -> lists.firstOrNull { it.first == api[1] }?.let { (id, title, ids) ->
-                json("""{"id": "$id", "title": ${q(title)}, "can_edit": true, "files": [${ids.mapNotNull(byId::get).joinToString { fileJson(it) }}]}""")
+                json("""{"id": "$id", "title": ${q(title)}, "date_created": "${daysAgo(30)}", "file_count": ${ids.size}, "can_edit": true, "files": [${ids.mapNotNull(byId::get).joinToString { fileJson(it) }}]}""")
             }
             api.size == 3 && api[0] == "file" && api[2] == "info" -> byId[api[1]]?.let { json(fileJson(it)) }
             api.size == 3 && api[0] == "file" && api[2] == "thumbnail" -> byId[api[1]]?.takeIf { it.thumb }?.let { picture(it.name, 256) }

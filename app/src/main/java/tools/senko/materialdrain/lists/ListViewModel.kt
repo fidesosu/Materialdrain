@@ -26,6 +26,8 @@ import android.content.res.Resources
 import tools.senko.materialdrain.R
 
 data class ListsUiState(
+    /** The change of the hosts this state is of (see ProviderConfigStore.changes): a new one empties it a moment later. */
+    val hostChange: Int = 0,
     val isLoading: Boolean = false,
     val lists: List<FileList> = emptyList(),
     val errorMessage: String? = null,
@@ -52,7 +54,7 @@ class ListViewModel(
     contentChanges: ContentChanges
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(ListsUiState())
+    private val _uiState = MutableStateFlow(ListsUiState(hostChange = configStore.changes.value))
     val uiState: StateFlow<ListsUiState> = _uiState.asStateFlow()
 
     private val _displayedListFiles = MutableStateFlow<List<StorageNode>>(emptyList())
@@ -63,11 +65,11 @@ class ListViewModel(
         loadApiKey()
         restoreOpenedList()
         viewModelScope.launch {
-            configStore.changes.drop(1).collect {
+            configStore.changes.drop(1).collect { change ->
                 ProviderLog.i("Lists", "active host changed, reloading the lists")
                 appSettings.openedList = null
                 _uiState.update {
-                    it.copy(lists = emptyList(), openedList = null, listFiles = emptyList(), errorMessage = null, listFilterQuery = "")
+                    it.copy(lists = emptyList(), openedList = null, listFiles = emptyList(), errorMessage = null, listFilterQuery = "", hostChange = change)
                 }
                 loadApiKey()
             }

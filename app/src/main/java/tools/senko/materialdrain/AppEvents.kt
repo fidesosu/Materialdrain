@@ -57,4 +57,15 @@ class ContentChanges {
     fun notifyChanged() {
         _changes.tryEmit(Unit)
     }
+
+    private val _folderChanges = MutableSharedFlow<String>(extraBufferCapacity = 64, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+    /**
+     * The hosts (their ids) whose folders may have changed, or were asked to be listed anew. Apart from [changes]: the
+     * Filesystem tab which made the change has loaded it already.
+     */
+    val folderChanges: SharedFlow<String> = _folderChanges.asSharedFlow()
+
+    fun notifyFoldersChanged(hostId: String) {
+        _folderChanges.tryEmit(hostId)
+    }
 }

@@ -1,5 +1,7 @@
 package tools.senko.materialdrain.browser
 
+import tools.senko.materialdrain.search.GlobalSearch
+import tools.senko.materialdrain.search.SearchHit
 import tools.senko.materialdrain.filesystem.PathSegment
 import tools.senko.materialdrain.filesystem.OpenArchive
 import tools.senko.materialdrain.files.ArchivePath
@@ -141,6 +143,9 @@ fun BrowserScreen(
     onBottomBarChange: (Boolean) -> Unit = {},
     /** Opens an archive as a folder: the ⋮ menu of one offers it (see FileInfoViewModel.archiveRefOf); null for no such */
     onBrowseArchive: ((OpenArchive) -> Unit)? = null,
+    /** The search everywhere, offered when it's on in the settings, and what opens a match of it (see App.kt). */
+    globalSearch: GlobalSearch? = null,
+    onOpenHit: (SearchHit) -> Unit = {},
     /**
      * The archive this is the browser of, with [mode] the filesystem's, when it was opened from a tab without folders:
      * null for a tab itself
@@ -212,8 +217,14 @@ fun BrowserScreen(
     }
     val refresh: () -> Unit = when (mode) {
         BrowserMode.FILESYSTEM -> { { filesystemViewModel.refreshCurrentPath() } }
-        BrowserMode.FILES -> { { fileInfoViewModel.fetchUserFiles() } }
-        BrowserMode.LISTS -> if (openedList == null) { { listViewModel.fetchUserLists() } } else { { listViewModel.refreshOpenedList() } }
+        // What a search everywhere has kept of them is as old
+        BrowserMode.FILES -> { { globalSearch?.forget(fileInfoViewModel.activeHostId); fileInfoViewModel.fetchUserFiles() } }
+        BrowserMode.LISTS -> {
+            {
+                globalSearch?.forget(fileInfoViewModel.activeHostId)
+                if (openedList == null) listViewModel.fetchUserLists() else listViewModel.refreshOpenedList()
+            }
+        }
     }
     // What the body shows (a folder, a list, the lists, the files) and how deep it is, for the slide between them: into a
     // folder from the right, back up from the left (see BrowserContent)
@@ -475,69 +486,57 @@ fun BrowserScreen(
             onDismiss = { filesystemViewModel.cancelPendingUpload() }
         )
     }
-    // Search: whichever list this mode shows (the lists overview has nothing to search, App.kt offers no magnifier there).
-    // Back closes it before anything else, as a dialog takes the press itself
+    // Search: whichever list this mode shows, or everywhere (see GlobalSearch). Back closes it before anything else, as a
+    // dialog takes the press itself
     // The last search of this screen, there again when the search is opened again (the list itself is never filtered)
     var searchQuery by rememberSaveable(mode) { mutableStateOf("") }
     if (showSearchModal) {
         val resultLimit by appSettings.searchResultLimit.collectAsState()
-        // Everything the list holds: the modal does its own matching and sorting, and never changes the list itself
-        when (mode) {
-            BrowserMode.FILESYSTEM -> {
-                // The open folder and everything under it, looked through while the search is open (see
-                // FilesystemViewModel.indexFolderTree); until the first of it arrives, the open folder itself
-                DisposableEffect(Unit) {
-                    filesystemViewModel.indexFolderTree()
-                    onDispose { filesystemViewModel.pauseFolderTreeIndex() }
-                }
-                val treeIndex by filesystemViewModel.treeIndex.collectAsState()
-                val root = fsState.currentPath.trim('/')
-                val tree = treeIndex?.takeIf { it.root == root }
-                SearchModal(
-                    query = searchQuery,
-                    onQueryChange = { searchQuery = it },
-                    candidates = tree?.nodes?.takeIf { it.isNotEmpty() } ?: fsState.visibleChildren,
-                    order = remember(sortField, sortAscending, foldersFirst) { fileComparator(sortField, sortAscending, directoriesFirst = foldersFirst) },
-                    resultLimit = resultLimit,
-                    thumbnailFor = { fileInfoViewModel.thumbnailFor(it) },
-                    placeholder = stringResource(R.string.browser_search_this_folder_and_its),
-                    onResultClick = onOpen,
-                    onDismiss = onDismissSearchModal,
-                    locationOf = { node ->
-                        val parent = node.ref.path.trim('/').substringBeforeLast('/', "")
-                        parent.removePrefix(root).trim('/').ifEmpty { null }
-                    },
-                    status = when {
-                        tree == null -> null
-                        !tree.done -> stringResource(R.string.browser_looking_through_subfolders_so_far, tree.foldersScanned)
-                        tree.foldersFailed > 0 -> pluralStringResource(R.plurals.browser_folders_couldn_t_be_opened, tree.foldersFailed, tree.foldersFailed)
-                        else -> null
-                    }
-                )
-            }
-            BrowserMode.FILES -> SearchModal(
-                query = searchQuery,
-                onQueryChange = { searchQuery = it },
-                candidates = fileState.userFilesList,
-                order = remember(sortField, sortAscending) { fileComparator(sortField, sortAscending) },
-                resultLimit = resultLimit,
-                thumbnailFor = { fileInfoViewModel.thumbnailFor(it) },
-                placeholder = stringResource(R.string.browser_search_your_files),
-                onResultClick = onOpen,
-                onDismiss = onDismissSearchModal
+        val globalSearchOn by appSettings.globalSearch.collectAsState()
+        val allHosts by appSettings.searchAllHosts.collectAsState()
+        val lastEverywhere by appSettings.searchEverywhere.collectAsState()
+        // The lists overview is just titles: there's nothing to search in but everywhere
+        val onListsOverview = mode == BrowserMode.LISTS && openedList == null
+        val canSearchEverywhere = globalSearchOn && globalSearch != null
+        val everywhere = canSearchEverywhere && (lastEverywhere || onListsOverview)
+        // Everything there is to look in: the modal does its own matching and sorting, and never changes the list itself.
+        // One modal for all of it, so changing between this page and everywhere keeps what's typed
+        val here = rememberPageSearch(
+            mode, filesystemViewModel, fsState, active = !everywhere,
+            files = if (mode == BrowserMode.FILES) fileState.userFilesList else listState.listFiles
+        )
+        val search = if (everywhere) rememberSearchEverywhere(globalSearch, allHosts, typed = searchQuery.isNotBlank()) else here
+        val activeHostId = fileInfoViewModel.activeHostId
+        SearchModal(
+            query = searchQuery,
+            onQueryChange = { searchQuery = it },
+            candidates = search.candidates,
+            order = remember(sortField, sortAscending, foldersFirst, mode, everywhere) {
+                fileComparator(sortField, sortAscending, directoriesFirst = foldersFirst && (everywhere || mode == BrowserMode.FILESYSTEM))
+            },
+            resultLimit = resultLimit,
+            // The pictures are asked for with the active host's login, so another host's can't be
+            thumbnailFor = { hit -> if (hit.place == null || hit.place.hostId == activeHostId) fileInfoViewModel.thumbnailFor(hit.node) else null },
+            placeholder = when {
+                everywhere -> stringResource(if (allHosts) R.string.settings_search_all_hosts else R.string.settings_search_all_pages)
+                mode == BrowserMode.FILESYSTEM -> stringResource(R.string.browser_search_this_folder_and_its)
+                openedList != null -> stringResource(R.string.browser_search, openedList.title)
+                else -> stringResource(R.string.browser_search_your_files)
+            },
+            onResultClick = { hit -> if (hit.place == null) onOpen(hit.node) else onOpenHit(hit) },
+            onDismiss = onDismissSearchModal,
+            locationOf = { hit -> if (hit.place == null) search.locationOf(hit) else placeLabel(hit, hit.place, withHost = allHosts, res) },
+            status = search.status,
+            scope = if (!canSearchEverywhere || onListsOverview) null else SearchScope(
+                page = when (mode) {
+                    BrowserMode.FILESYSTEM -> stringResource(R.string.browser_this_folder)
+                    BrowserMode.FILES -> stringResource(R.string.settings_files)
+                    BrowserMode.LISTS -> openedList?.title.orEmpty()
+                },
+                everywhere = everywhere,
+                onChange = appSettings::setSearchEverywhere
             )
-            BrowserMode.LISTS -> if (openedList != null) SearchModal(
-                query = searchQuery,
-                onQueryChange = { searchQuery = it },
-                candidates = listState.listFiles,
-                order = remember(sortField, sortAscending) { fileComparator(sortField, sortAscending) },
-                resultLimit = resultLimit,
-                thumbnailFor = { fileInfoViewModel.thumbnailFor(it) },
-                placeholder = stringResource(R.string.browser_search, openedList.title),
-                onResultClick = onOpen,
-                onDismiss = onDismissSearchModal
-            )
-        }
+        )
     }
     FileActionDialogs(
         request = actionRequest,

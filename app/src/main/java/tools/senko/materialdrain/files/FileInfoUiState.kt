@@ -21,6 +21,8 @@ sealed interface FileCopyState {
 }
 
 data class FileInfoUiState(
+    /** The change of the hosts this state is of (see ProviderConfigStore.changes): a new one empties it a moment later. */
+    val hostChange: Int = 0,
     // For single file info
     val isLoadingFileInfo: Boolean = false,
     // Shown from a list's entry after a swipe, while the host's full details of it are on their way (see completeFileInfo):

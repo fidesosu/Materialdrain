@@ -116,7 +116,7 @@ class FileInfoViewModel(
     /** Said when Pixeldrain needs a login or an API key and has neither. */
     private val apiKeyMissing: String get() = application.getString(R.string.browser_log_in_or_add_an)
 
-    private val _uiState = MutableStateFlow(FileInfoUiState())
+    private val _uiState = MutableStateFlow(FileInfoUiState(hostChange = configStore.changes.value))
     val uiState: StateFlow<FileInfoUiState> = _uiState.asStateFlow()
 
     // What's loading for the file details. Each is cancelled when another file is opened: a slow answer for the file
@@ -224,6 +224,9 @@ class FileInfoViewModel(
     /** Pixeldrain's operations need the login: without it there's nothing to show or change. */
     private fun needsKeyButMissing(): Boolean = provider().kind == ProviderKind.PIXELDRAIN && apiKeyForUi().isBlank()
 
+    /** The host whose files these are. */
+    val activeHostId: String get() = configStore.activeProviderId.value
+
     private fun onActiveProviderChanged() {
         val current = provider()
         ProviderLog.i("Files", "active host is now '${current.displayName}' (${current.kind}), reloading its files")
@@ -232,7 +235,8 @@ class FileInfoViewModel(
                 userFilesList = emptyList(),
                 userFilesListErrorMessage = null,
                 fileInfo = null,
-                apiKeyMissingError = false
+                apiKeyMissingError = false,
+                hostChange = configStore.changes.value
             )
         }
         loadApiKey()

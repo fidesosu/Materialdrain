@@ -56,6 +56,7 @@
     <string name="app_skip_this_version">Skip this version</string>
     <string name="app_stable_release">Stable release</string>
     <string name="app_starting_download">Starting download…</string>
+    <string name="app_switched_to">Switched to %1$s</string>
     <string name="app_the_app_lock_was_turned_off">The app lock was turned off: this device has no screen lock any more.</string>
     <string name="app_the_file_was_not_found">The file was not found.</string>
     <string name="app_the_host_refused_the_file">The host refused the file (maybe rate limited).</string>
@@ -99,9 +100,15 @@
     <string name="browser_download">Download</string>
     <string name="browser_download_all">Download all</string>
     <string name="browser_download_this_folder">Download this folder</string>
+    <string name="browser_everywhere">Everywhere</string>
     <string name="browser_file_ids">File IDs</string>
     <string name="browser_folder_name">Folder name</string>
+    <string name="browser_looking">Looking…</string>
+    <string name="browser_looking_through_folders_so_far">Looking through folders… %1$s so far</string>
+    <string name="browser_place_in">%1$s › %2$s</string>
     <string name="browser_text_file_name">File name</string>
+    <string name="browser_this_folder">This folder</string>
+    <string name="browser_too_much_to_search_it">Too much to search it all: what\'s deepest in the folders is left out</string>
     <string name="browser_upload_text">Upload text</string>
     <string name="browser_folders_are_deleted_with_everything">"Folders are deleted with everything inside. "</string>
     <string name="browser_go_to_files_or_a">Go to Files or a folder to upload them</string>
@@ -442,6 +449,7 @@
     <string name="settings_added_to_the_url_empty">Added to the URL. Empty placeholders are left out.</string>
     <string name="settings_adding_and_removing_e_mail">Adding and removing e-mail addresses</string>
     <string name="settings_address_not_found">Address not found</string>
+    <string name="settings_adds_everywhere_to_the_search">Adds \"Everywhere\" to the search, beside the page that\'s open. A big filesystem takes a while to look through; what\'s found shows as it comes.</string>
     <string name="settings_adjust_crop">Adjust crop</string>
     <string name="settings_admin">Admin</string>
     <string name="settings_affiliate">Affiliate</string>
@@ -590,6 +598,7 @@
     <string name="settings_enter_the_code_from_your">Enter the code from your authenticator app.</string>
     <string name="settings_enter_the_digit_code_from">Enter the %1$s-digit code from your authenticator app.</string>
     <string name="settings_enter_your_username_or_e">Enter your username or e-mail address.</string>
+    <string name="settings_every_host_not_only_the">Every host, not only the open one</string>
     <string name="settings_every_request">Every request</string>
     <string name="settings_every_tab_the_host_can_back">Every tab the host can back</string>
     <string name="settings_exchanged_for_a_session_the">Exchanged for a session, the password isn\'t kept</string>
@@ -607,8 +616,10 @@
     <string name="settings_file_viewer_saved">File viewer saved.</string>
     <string name="settings_files">Files</string>
     <string name="settings_files_are_removed">Files are removed</string>
+    <string name="settings_files_lists_and_filesystem">Files, Lists and Filesystem</string>
     <string name="settings_files_tab">Files tab</string>
     <string name="settings_filesystem_tab">Filesystem tab</string>
+    <string name="settings_find_files_outside_the_open">Find files outside the open page</string>
     <string name="settings_finish_login">Finish login</string>
     <string name="settings_fold">Fold</string>
     <string name="settings_folder_path">Folder path</string>
@@ -624,7 +635,8 @@
     <string name="settings_full_speed_downloads_of_your">Full-speed downloads of your files.</string>
     <string name="settings_gb_a_month">GB a month</string>
     <string name="settings_gets_a_reward_for_your">Gets a reward for your purchases</string>
-    <string name="settings_how_many_results_are_shown">How many results are shown</string>
+    <string name="settings_global_search">Global Search</string>
+    <string name="settings_global_search_result_limit">Global Search, result limit</string>
     <string name="settings_guest">Guest</string>
     <string name="settings_guest_and_anonymous_shares_need">Guest and anonymous shares need no username or password.</string>
     <string name="settings_guides_and_adding_hosts">Guides and adding hosts</string>
@@ -664,6 +676,7 @@
     <string name="settings_in_the_video_player">In the video player</string>
     <string name="settings_include_development_builds">Include development builds</string>
     <string name="settings_included">Included</string>
+    <string name="settings_includes_all_pages_every_search">Includes all pages. Every search asks all your hosts, on mobile data too. Opening a file of another host switches to that host.</string>
     <string name="settings_incomplete">Incomplete · %1$s</string>
     <string name="settings_invalid_json_the_last_valid">Invalid JSON: the last valid value is kept</string>
     <string name="settings_invoices">Invoices</string>
@@ -799,6 +812,8 @@
     <string name="settings_only_with_refresh_in_the">Only with refresh in the host switcher</string>
     <string name="settings_open_downloads_when_done">Open downloads when done</string>
     <string name="settings_open_on">Open on</string>
+    <string name="settings_search_all_hosts">Search all hosts</string>
+    <string name="settings_search_all_pages">Search all pages</string>
     <string name="settings_start_fresh_after">Start fresh after</string>
     <string name="settings_start_fresh_after_summary">Away this long, the app opens at the top of the \"Open on\" screen, with folders, lists and details closed.</string>
     <string name="settings_open_pixeldrain_com">Open pixeldrain.com?</string>
@@ -1362,6 +1377,10 @@
     <plurals name="browser_files_already_exist_here_and">
         <item quantity="one">This file is already here: %2$s</item>
         <item quantity="other">%1$d files are already here: %2$s</item>
+    </plurals>
+    <plurals name="browser_hosts_couldn_t_be_searched">
+        <item quantity="one">%d host couldn\'t be searched</item>
+        <item quantity="other">%d hosts couldn\'t be searched</item>
     </plurals>
     <plurals name="browser_folders_couldn_t_be_opened">
         <item quantity="one">%d folder couldn\'t be opened</item>

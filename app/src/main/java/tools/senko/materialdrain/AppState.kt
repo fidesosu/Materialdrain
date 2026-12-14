@@ -92,8 +92,23 @@ internal fun filesystemViewModelFor(
 ): FilesystemViewModel {
     val tabId = tab?.id ?: FilesystemViewModel.DEFAULT_TAB_ID
     val root = tab?.config?.rootFolder.orEmpty()
-    val browser: FilesystemViewModel = viewModel(key = "filesystem:$hostId:$tabId:$root", viewModelStoreOwner = owner, factory = factory)
+    val browser: FilesystemViewModel = viewModel(key = filesystemViewModelKey(hostId, tabId, root), viewModelStoreOwner = owner, factory = factory)
     browser.bind(hostId, tabId, root)
+    return browser
+}
+
+private fun filesystemViewModelKey(hostId: String, tabId: String, root: String) = "filesystem:$hostId:$tabId:$root"
+
+/** [filesystemViewModelFor] outside of the composition: the very same browser, made when the tab hasn't been shown yet. */
+internal fun filesystemViewModelOf(
+    hostId: String,
+    tab: Tab,
+    owner: androidx.lifecycle.ViewModelStoreOwner,
+    factory: ViewModelFactory
+): FilesystemViewModel {
+    val root = tab.config?.rootFolder.orEmpty()
+    val browser = androidx.lifecycle.ViewModelProvider(owner.viewModelStore, factory)[filesystemViewModelKey(hostId, tab.id, root), FilesystemViewModel::class.java]
+    browser.bind(hostId, tab.id, root)
     return browser
 }
 

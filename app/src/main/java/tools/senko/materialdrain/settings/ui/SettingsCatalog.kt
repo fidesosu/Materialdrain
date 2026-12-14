@@ -446,10 +446,33 @@ private fun buildSettingsCatalog(resources: Resources): List<SettingsCategory> =
     SettingsCategory(
         id = "search",
         title = resources.getString(R.string.app_search),
-        summary = resources.getString(R.string.settings_how_many_results_are_shown),
+        summary = resources.getString(R.string.settings_global_search_result_limit),
         icon = Icons.Filled.Search,
         tone = CategoryTone.SECONDARY,
         items = listOf(
+            SettingsItem.Toggle(
+                title = resources.getString(R.string.settings_global_search),
+                summary = resources.getString(R.string.settings_find_files_outside_the_open),
+                info = resources.getString(R.string.settings_adds_everywhere_to_the_search),
+                isChecked = { appSettings.globalSearch.collectAsState().value },
+                onCheckedChange = { appSettings.setGlobalSearch(it) },
+                // Two steps, side by side: every host includes every page (see AppSettings.setSearchAllHosts)
+                children = listOf(
+                    SettingsItem.Toggle(
+                        title = resources.getString(R.string.settings_search_all_pages),
+                        summary = resources.getString(R.string.settings_files_lists_and_filesystem),
+                        isChecked = { appSettings.searchAllPages.collectAsState().value },
+                        onCheckedChange = { appSettings.setSearchAllPages(it) }
+                    ),
+                    SettingsItem.Toggle(
+                        title = resources.getString(R.string.settings_search_all_hosts),
+                        summary = resources.getString(R.string.settings_every_host_not_only_the),
+                        info = resources.getString(R.string.settings_includes_all_pages_every_search),
+                        isChecked = { appSettings.searchAllHosts.collectAsState().value },
+                        onCheckedChange = { appSettings.setSearchAllHosts(it) }
+                    )
+                )
+            ),
             SettingsItem.Choice(
                 title = resources.getString(R.string.settings_search_result_limit),
                 info = resources.getString(R.string.settings_lower_it_if_search_is),

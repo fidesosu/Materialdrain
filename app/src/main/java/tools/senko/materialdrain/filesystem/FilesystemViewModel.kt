@@ -24,11 +24,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
@@ -167,7 +164,7 @@ class FilesystemViewModel(
     private val transfers: TransferRegistry,
     private val appSettings: AppSettings,
     private val messages: UiMessages,
-    contentChanges: ContentChanges
+    private val contentChanges: ContentChanges
 ) : ViewModel() {
 
     /** Said when Pixeldrain needs a login or an API key and has neither. */
@@ -227,6 +224,8 @@ class FilesystemViewModel(
     /** Something changed while the tab wasn't on screen; when it's shown again, the host is loaded again or the folder refreshed. */
     private var pendingReload = true
     private var pendingRefresh = false
+    /** The change of the hosts this tab has last taken in (see ProviderConfigStore.changes). */
+    private var seenChanges = configStore.changes.value
 
     /**
      * Makes this the browser of [tabId] on the host [hostId], rooted at [root] (see ScreenConfig.root); only the first
@@ -264,6 +263,14 @@ class FilesystemViewModel(
         if (pendingReload) openFirst = path else fetchPathContent(path, byUser = true)
     }
 
+    /**
+     * Opens the folder [path] of this tab, found by a search everywhere: at once, or when the tab is next shown. Also right
+     * after its host was made the active one, which loads the tab anew a moment later (see [seenChanges]): to this folder.
+     */
+    fun openFolder(path: String) {
+        if (pendingReload || seenChanges != configStore.changes.value) openFirst = path else fetchPathContent(path, byUser = true)
+    }
+
     /** The tab is on screen: it loads what it hasn't yet, or what changed since it was last shown. */
     fun show() {
         shown = true
@@ -290,7 +297,8 @@ class FilesystemViewModel(
         // The host's config or credentials changed: the folders are listed again, now if the tab is on screen. Another host
         // being made the active one changes nothing for this tab's own host
         viewModelScope.launch {
-            configStore.changes.drop(1).collect {
+            configStore.changes.drop(1).collect { change ->
+                seenChanges = change
                 ArchiveIndexes.forget(hostId)
                 if (shown && configStore.activeProviderId.value == hostId) loadHost() else pendingReload = true
             }
@@ -345,9 +353,7 @@ class FilesystemViewModel(
      */
     private fun rootPath(provider: StorageProvider): String {
         boundArchive?.let { return ArchivePath(it.ref, "").path }
-        if (tabRoot.isEmpty()) return provider.rootPath
-        val base = provider.rootPath.trim('/')
-        return if (base.isEmpty()) tabRoot else "$base/$tabRoot"
+        return tabRootPath(provider, tabRoot)
     }
 
     /** Whether [path] is the tab's top or a folder under it. */
@@ -540,52 +546,34 @@ class FilesystemViewModel(
         treeIndexJob = viewModelScope.launch {
             val hideSearchIndex = _uiState.value.hideSearchIndex
             val permits = Semaphore(TREE_INDEX_PARALLEL_LISTINGS)
-            val lock = Mutex()
             val nodes = ArrayList<StorageNode>()
-            val visited = HashSet<String>().apply { add(root) }
             var scanned = 0
             var failed = 0
             var lastPublished = 0L
             fun publish(done: Boolean) {
                 _treeIndex.value = FolderTreeIndex(root, nodes.toList(), scanned, failed, done)
             }
-            var level = listOf(root)
-            while (level.isNotEmpty()) {
-                val next = ArrayList<String>()
-                coroutineScope {
-                    level.forEach { folder ->
-                        launch {
-                            val children = folderCache[folder] ?: permits.withPermit {
-                                when (val response = browse.list(folder)) {
-                                    is ApiResponse.Success -> response.data.children.also { folderCache[folder] = it }
-                                    is ApiResponse.Error -> null
-                                }
-                            }
-                            lock.withLock {
-                                if (children == null) {
-                                    failed++
-                                } else {
-                                    scanned++
-                                    children.forEach { child ->
-                                        if (hideSearchIndex && child.isSearchIndex()) return@forEach
-                                        nodes += child
-                                        // A folder reachable twice (a link back up the tree) is only listed once
-                                        if (child.isDirectory && visited.add(child.ref.path)) next += child.ref.path
-                                    }
-                                }
-                                // Often enough to feel live, not so often that copying a big list each time adds up
-                                val now = SystemClock.uptimeMillis()
-                                if (now - lastPublished >= TREE_INDEX_PUBLISH_MS) {
-                                    lastPublished = now
-                                    publish(done = false)
-                                }
-                            }
+            crawlFolders(
+                root = root,
+                list = { folder ->
+                    folderCache[folder] ?: permits.withPermit {
+                        when (val response = browse.list(folder)) {
+                            is ApiResponse.Success -> response.data.children.also { folderCache[folder] = it }
+                            is ApiResponse.Error -> null
                         }
                     }
                 }
-                level = next
+            ) { _, children ->
+                if (children == null) failed++ else scanned++
+                children?.filterTo(nodes) { !(hideSearchIndex && it.isSearchIndex()) }
+                // Often enough to feel live, not so often that copying a big list each time adds up
+                val now = SystemClock.uptimeMillis()
+                if (now - lastPublished >= TREE_INDEX_PUBLISH_MS) {
+                    lastPublished = now
+                    publish(done = false)
+                }
             }
-            lock.withLock { publish(done = true) }
+            publish(done = true)
         }
     }
 
@@ -593,6 +581,7 @@ class FilesystemViewModel(
     private fun forgetFolderTree() {
         forgetFolders()
         ArchiveIndexes.forget(hostId)
+        contentChanges.notifyFoldersChanged(hostId)
     }
 
     /** Stops indexing the folder tree and forgets what was found. */

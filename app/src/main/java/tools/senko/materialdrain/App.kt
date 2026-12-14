@@ -1,5 +1,8 @@
 package tools.senko.materialdrain
 
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.snapshotFlow
+import tools.senko.materialdrain.search.SearchHit
 import tools.senko.materialdrain.browser.ArchiveTab
 import tools.senko.materialdrain.filesystem.OpenArchive
 import tools.senko.materialdrain.provider.api.FileList
@@ -346,11 +349,45 @@ fun MaterialdrainScreen() {
         navigateTo(Screen.Settings)
     }
 
+    // A match of a search everywhere (see GlobalSearch) on its way to being opened: on its own tab, so going back is to the
+    // folder or the list it's in. On another host, that one is made the active one first, as everything the app shows is of
+    // that; opening waits until the screens have taken it in, which empties them
+    var openingHit by remember { mutableStateOf<SearchHit?>(null) }
+    LaunchedEffect(openingHit) {
+        val hit = openingHit ?: return@LaunchedEffect
+        val place = hit.place ?: return@LaunchedEffect
+        if (place.hostId != appContainer.providerConfigStore.activeProviderId.value) {
+            appContainer.providerConfigStore.setActive(place.hostId)
+            appContainer.uiMessages.show(res.getString(R.string.app_switched_to, place.hostName))
+        }
+        val change = appContainer.providerConfigStore.changes.value
+        snapshotFlow { activeHostId == place.hostId && configChanges >= change }.first { it }
+        fileInfoViewModel.uiState.first { it.hostChange >= change }
+        listViewModel.uiState.first { it.hostChange >= change }
+        openingHit = null
+        val node = hit.node
+        // An archive that was open over the tab would cover it
+        openArchives.remove("${place.hostId}:${place.tab.id}")
+        place.list?.let { listViewModel.openList(it) }
+        if (place.tab.screen == Screen.Filesystem) {
+            filesystemViewModelOf(place.hostId, place.tab, transferOwner, viewModelFactory)
+                .openFolder(if (node.isDirectory) node.ref.path else node.ref.path.trim('/').substringBeforeLast('/', ""))
+        }
+        selectTab(place.tab)
+        if (!node.isDirectory) {
+            fileInfoViewModel.setNeighbours(emptyList(), byNode = false)
+            if (place.tab.screen == Screen.Filesystem) fileInfoViewModel.setFileInfoFromNode(node) else fileInfoViewModel.fetchFileInfo(node.key)
+            navigateTo(Screen.FileDetail)
+        }
+    }
+
     // The search modal of the browse screens (see BrowserScreen), opened by the magnifier at the top left. Only the
-    // screens with a list of files to search have one: the lists overview is just titles
+    // screens with a list of files to search have one: the lists overview is just titles, so it only has the search
+    // everywhere
     var showSearchModal by rememberSaveable { mutableStateOf(false) }
+    val globalSearchOn by appContainer.appSettings.globalSearch.collectAsState()
     val searchAvailable = currentScreen == Screen.Files || currentScreen == Screen.Filesystem ||
-        (currentScreen == Screen.Lists && listOpened)
+        (currentScreen == Screen.Lists && (listOpened || globalSearchOn))
     LaunchedEffect(searchAvailable) { if (!searchAvailable) showSearchModal = false }
     // The screen behind the search modal is blurred (Android 12 and up, see SearchModal), easing in and out
     val searchBlur by animateDpAsState(
@@ -530,6 +567,7 @@ fun MaterialdrainScreen() {
             val state = uploadViewModel.uiState.value
             if (!loading && (state.queuedItems.any { it.status == UploadItemStatus.DONE } || state.uploadResult?.success == true)) {
                 fileInfoViewModel.fetchUserFiles()
+                appContainer.globalSearch.forget(appContainer.providerConfigStore.activeProviderId.value)
             }
         }
     }
@@ -887,6 +925,8 @@ fun MaterialdrainScreen() {
                                 // Only the screen being shown, not one still animating out
                                 showSearchModal = showSearchModal && shown == shownNow,
                                 onDismissSearchModal = { showSearchModal = false },
+                                globalSearch = appContainer.globalSearch,
+                                onOpenHit = { openingHit = it },
                                 onSelectingChange = { selectingItems = it },
                                 scrollState = when (targetScreen) {
                                     Screen.Files -> filesListState

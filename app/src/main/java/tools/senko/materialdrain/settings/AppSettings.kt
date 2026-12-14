@@ -55,6 +55,10 @@ private const val OPENED_FILE_PATH_PREF = "opened_file_path"
 private const val OPENED_FILE_HOST_PREF = "opened_file_host"
 private const val BIOMETRIC_LOCK_PREF = "biometric_lock"
 private const val SEARCH_RESULT_LIMIT_PREF = "search_result_limit"
+private const val GLOBAL_SEARCH_PREF = "global_search"
+private const val SEARCH_ALL_PAGES_PREF = "search_all_pages"
+private const val SEARCH_ALL_HOSTS_PREF = "search_all_hosts"
+private const val SEARCH_EVERYWHERE_PREF = "search_everywhere"
 private const val UPLOAD_IN_MODIFIED_ORDER_PREF = "upload_in_modified_order"
 private const val CONFIRM_DOWNLOAD_TAP_PREF = "confirm_download_tap"
 private const val ASKED_NOTIFICATION_PERMISSION_PREF = "asked_notification_permission"
@@ -539,6 +543,47 @@ class AppSettings(context: Context) {
     val searchResultLimit: StateFlow<Int> = searchResultLimitPref.flow
 
     fun setSearchResultLimit(limit: Int) = searchResultLimitPref.set(limit)
+
+    // ---- Global Search (see GlobalSearch) ----
+    // Its two steps build on each other: every host means every page of it, as one page of each host would be odd. The
+    // setters keep to that, and keep one of them on while Global Search is, so it's never on without doing anything
+
+    private val globalSearchPref = booleanSetting(GLOBAL_SEARCH_PREF, false)
+    /** The search offers to look everywhere, not only through the page that's open. Off by default. */
+    val globalSearch: StateFlow<Boolean> = globalSearchPref.flow
+
+    fun setGlobalSearch(enabled: Boolean) {
+        if (enabled && !searchAllPagesPref.value) searchAllPagesPref.set(true)
+        globalSearchPref.set(enabled)
+    }
+
+    private val searchAllPagesPref = booleanSetting(SEARCH_ALL_PAGES_PREF, true)
+    /** Everywhere is every tab of the host: its files, its lists and its folders. */
+    val searchAllPages: StateFlow<Boolean> = searchAllPagesPref.flow
+
+    /** Turned off, there's nothing left to search everywhere in: every host and Global Search itself go off with it. */
+    fun setSearchAllPages(enabled: Boolean) {
+        searchAllPagesPref.set(enabled)
+        if (!enabled) {
+            searchAllHostsPref.set(false)
+            globalSearchPref.set(false)
+        }
+    }
+
+    private val searchAllHostsPref = booleanSetting(SEARCH_ALL_HOSTS_PREF, false)
+    /** Everywhere is every host, not only the active one. Off by default. */
+    val searchAllHosts: StateFlow<Boolean> = searchAllHostsPref.flow
+
+    fun setSearchAllHosts(enabled: Boolean) {
+        if (enabled) searchAllPagesPref.set(true)
+        searchAllHostsPref.set(enabled)
+    }
+
+    private val searchEverywherePref = booleanSetting(SEARCH_EVERYWHERE_PREF, true)
+    /** Which of the two the search was last set to: everywhere, or only the page that's open. */
+    val searchEverywhere: StateFlow<Boolean> = searchEverywherePref.flow
+
+    fun setSearchEverywhere(everywhere: Boolean) = searchEverywherePref.set(everywhere)
 
     private val textWrapPref = booleanSetting(TEXT_WRAP_PREF, true)
     /** Whether long lines of a text preview wrap onto the next line, or scroll sideways. On by default. */

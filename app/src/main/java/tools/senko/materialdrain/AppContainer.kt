@@ -1,11 +1,14 @@
 package tools.senko.materialdrain
 
 import android.app.Application
+import android.content.ComponentCallbacks2
+import android.content.res.Configuration
 import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.ViewModelStoreOwner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import tools.senko.materialdrain.auth.SessionManager
 import tools.senko.materialdrain.files.DownloadManager
@@ -20,6 +23,8 @@ import tools.senko.materialdrain.provider.ProviderUpdater
 import tools.senko.materialdrain.provider.pixeldrain.PixeldrainStorageProvider
 import tools.senko.materialdrain.provider.pixeldrain.internal.PixeldrainHttpClient
 import tools.senko.materialdrain.provider.pixeldrain.internal.PixeldrainUserApi
+import tools.senko.materialdrain.search.AppSearchHosts
+import tools.senko.materialdrain.search.GlobalSearch
 import tools.senko.materialdrain.settings.AppSettings
 import tools.senko.materialdrain.transfer.TransferRegistry
 
@@ -93,7 +98,35 @@ class AppContainer private constructor(application: Application) {
     /** Whether each host answers, for the host switcher. With the data saver, only when asked (see HostHealth.checkAll). */
     val hostHealth = HostHealth(application, providerConfigStore, appScope, holdBackground = { dataSaver.holdHostChecks.value })
 
+    /** The search through every page of a host, or of every host (Settings, Search), see GlobalSearch. */
+    val globalSearch = GlobalSearch(appScope, AppSearchHosts(providerRegistry, providerConfigStore, sessionManager, appSettings, hostHealth))
+
+    /** What the search has found is looked up again once it may have changed, and let go of when memory is short. */
+    private fun keepSearchFresh(application: Application) {
+        appScope.launch { contentChanges.changes.collect { globalSearch.forget(providerConfigStore.activeProviderId.value) } }
+        appScope.launch { contentChanges.folderChanges.collect { globalSearch.forget(it) } }
+        appScope.launch { sessionManager.apiKey.drop(1).collect { globalSearch.forget() } }
+        // A host's config or login; not another host only being made the active one
+        appScope.launch {
+            var active = providerConfigStore.activeProviderId.value
+            providerConfigStore.changes.drop(1).collect {
+                val now = providerConfigStore.activeProviderId.value
+                if (now == active) globalSearch.forget()
+                active = now
+            }
+        }
+        application.registerComponentCallbacks(object : ComponentCallbacks2 {
+            override fun onTrimMemory(level: Int) {
+                if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) globalSearch.trim()
+            }
+            override fun onConfigurationChanged(newConfig: Configuration) = Unit
+            @Deprecated("Deprecated in Java")
+            override fun onLowMemory() = globalSearch.trim()
+        })
+    }
+
     init {
+        keepSearchFresh(application)
         importBundledPixeldrainConfig(application, providerConfigStore)
         refreshBundledPixeldrainConfig(application, providerConfigStore)
         // The image loader of the whole app, with album covers and video frames read out of the files as their thumbnails
