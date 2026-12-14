@@ -21,12 +21,10 @@ import tools.senko.materialdrain.ui.icons.automirrored.filled.DriveFileMove
 import tools.senko.materialdrain.ui.icons.filled.Delete
 import tools.senko.materialdrain.ui.icons.filled.Download
 import tools.senko.materialdrain.ui.icons.filled.SelectAll
-import tools.senko.materialdrain.ui.icons.automirrored.filled.ArrowBack
 import tools.senko.materialdrain.ui.components.PlaceholderList
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -36,6 +34,8 @@ import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.animation.AnimatedVisibility
 import tools.senko.materialdrain.files.previewMimeType
 import tools.senko.materialdrain.ui.media.addToQueue
 import androidx.compose.runtime.setValue
@@ -105,7 +105,6 @@ fun BrowserContent(
     isModifying: Boolean,
     uploadStatus: String?,
     openedList: FileList?,
-    onCloseList: () -> Unit,
     selectionMode: Boolean,
     selectedKeys: Set<String>,
     selectedCount: Int,
@@ -156,30 +155,33 @@ fun BrowserContent(
                     StatusCards(onCancelTransfer = onCancelTransfer, onLoadThumbnails = loadThumbnails)
                     PathBreadcrumb(
                         pathSegments = pathSegments,
-                        onPathSegmentClick = onPathSegmentClick
+                        onPathSegmentClick = onPathSegmentClick,
+                        loading = isLoading
                     )
                 }
-                BrowserMode.LISTS -> if (openedList != null) {
-                    StatusCards(onCancelTransfer = onCancelTransfer, onLoadThumbnails = loadThumbnails)
-                    // Its title and back to the lists; what's done with the whole list (its downloads) is in the ⋮ menu at
-                    // the top, so the title has the row
-                    if (!selectionMode) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            IconButton(onClick = onCloseList) {
-                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.browser_back_to_the_lists))
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(openedList.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                Text(
-                                    pluralStringResource(R.plurals.common_files, openedList.fileCount, openedList.fileCount),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                BrowserMode.LISTS -> {
+                    // Over an open list only, but there for the overview too, so they grow in as a list opens
+                    val listOpen = openedList != null
+                    StatusCards(onCancelTransfer = onCancelTransfer.takeIf { listOpen }, onLoadThumbnails = loadThumbnails.takeIf { listOpen })
+                    // The lists, and the one that's open, as a path: always there and as high, so nothing moves as a list
+                    // opens or closes. What's done with the whole list (its downloads) is in the ⋮ menu at the top
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        PathBreadcrumb(
+                            pathSegments = pathSegments,
+                            onPathSegmentClick = onPathSegmentClick,
+                            modifier = Modifier.weight(1f)
+                        )
+                        // Kept for the count to fade out with as the list closes
+                        var lastCount by remember { mutableIntStateOf(0) }
+                        openedList?.let { lastCount = it.fileCount }
+                        AnimatedVisibility(visible = listOpen, enter = fadeIn(), exit = fadeOut()) {
+                            Text(
+                                pluralStringResource(R.plurals.common_files, lastCount, lastCount),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                modifier = Modifier.padding(PathRowPadding)
+                            )
                         }
                     }
                 }
@@ -385,6 +387,10 @@ private fun emptyText(mode: BrowserMode, inList: Boolean, filter: String): Strin
     else -> stringResource(R.string.app_this_folder_is_empty)
 }
 
+/** The path of the Lists tab: [lists] (the tab's name) and the list that's open in it, if any. */
+internal fun listPath(lists: String, openedList: FileList?): List<PathSegment> =
+    listOfNotNull(PathSegment(lists, ""), openedList?.let { PathSegment(it.title, it.id) })
+
 /** Which page the body shows (a folder, a list), and how deep it is: what the slide goes by (see BrowserContent). */
 @Immutable
 private data class PageSlot(val key: String, val depth: Int, val slides: Boolean = true)
@@ -459,12 +465,12 @@ internal fun SampleBrowserContent(
         keyMissing = keyMissing,
         filterQuery = "",
         onCancelTransfer = if (uploadStatus != null) ({}) else null,
-        pathSegments = listOf("me", "Holiday photos").runningReduce { a, b -> "$a/$b" }.map { PathSegment(it.substringAfterLast('/'), it) },
+        pathSegments = if (mode == BrowserMode.LISTS) listPath(stringResource(R.string.screen_lists), openedList)
+        else listOf("me", "Holiday photos").runningReduce { a, b -> "$a/$b" }.map { PathSegment(it.substringAfterLast('/'), it) },
         onPathSegmentClick = {},
         isModifying = false,
         uploadStatus = uploadStatus,
         openedList = openedList,
-        onCloseList = {},
         selectionMode = selecting,
         selectedKeys = selectedKeys.orEmpty(),
         selectedCount = selectedKeys?.size ?: 0,
@@ -507,7 +513,7 @@ private fun BrowserListsPreview() = BrowserPreview(
     listOf("Holiday 2026", "Shared with Sam", "Wallpapers").map { StorageNode(StorageRef(id = it), it, isDirectory = true) }
 )
 
-/** A list opened: its title and Back (its downloads are in the ⋮ menu at the top). */
+/** A list opened: its path and how many files it has (its downloads are in the ⋮ menu at the top). */
 @ScreenPreviews
 @Composable
 private fun BrowserOpenedListPreview() = BrowserPreview(

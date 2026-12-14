@@ -95,7 +95,7 @@ private fun FileList.asFolder(): StorageNode = StorageNode(ref = StorageRef(id =
  * The one screen behind the Files, Lists and Filesystem tabs. What the config provides decides which tabs exist (see
  * the navigation), and the mode decides what this screen lists and offers:
  * - FILES: the account's files, flat, sortable and filterable.
- * - LISTS: the lists as folders, one level deep (no path at the top); opening one shows its files.
+ * - LISTS: the lists as folders, one level deep, with the one that's open in the path at the top; opening one shows its files.
  * - FILESYSTEM: folders and files with the path at the top, and creating, moving, renaming and uploading.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -759,12 +759,20 @@ fun BrowserScreen(
             downloading -> { { fileInfoViewModel.cancelAllDownloads() } }
             else -> null
         },
-        pathSegments = fsState.pathSegments,
-        onPathSegmentClick = { filesystemViewModel.navigateToPathSegment(it) },
+        pathSegments = if (mode == BrowserMode.LISTS) listPath(stringResource(R.string.screen_lists), openedList) else fsState.pathSegments,
+        onPathSegmentClick = { segment ->
+            when {
+                mode != BrowserMode.LISTS -> filesystemViewModel.navigateToPathSegment(segment)
+                // Back to the lists; what was selected was the list's. The list's own crumb goes nowhere
+                openedList != null && segment.fullPath.isEmpty() -> {
+                    exitSelection()
+                    listViewModel.closeList()
+                }
+            }
+        },
         isModifying = fsState.isModifying,
         uploadStatus = fsUploadStatus,
         openedList = openedList,
-        onCloseList = { listViewModel.closeList() },
         selectionMode = selectionMode,
         selectedKeys = selectedKeys,
         selectedCount = selectedEntries.size,
