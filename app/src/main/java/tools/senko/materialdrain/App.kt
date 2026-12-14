@@ -136,20 +136,13 @@ import androidx.compose.ui.res.stringResource
 fun MaterialdrainScreen() {
     // The app's texts, for those its callbacks show
     val res = LocalResources.current
-    var previousScreen by rememberSaveable { mutableStateOf(Screen.Files) }
-
     // The problem shown in a dialog, if any (see AppDialog)
     var dialog by remember { mutableStateOf<AppDialog?>(null) }
 
     val application = LocalContext.current.applicationContext as Application
     val context = LocalContext.current
     val appContainer = remember { AppContainer.get(application) }
-    // The app opens on the screen it was last on, and of a host with several tabs of that kind, on the same one
-    // ...unless it's set to open on one screen (Look and feel, Start screen)
-    var currentScreen by rememberSaveable {
-        mutableStateOf(appContainer.appSettings.startScreen.value ?: appContainer.appSettings.lastScreen)
-    }
-    var currentTabId by rememberSaveable { mutableStateOf(appContainer.appSettings.lastTabId) }
+    val navigator = rememberAppNavigator(appContainer.appSettings)
     val sessionManager = appContainer.sessionManager
     val viewModelFactory = remember { ViewModelFactory(application, appContainer) }
 
@@ -243,24 +236,23 @@ fun MaterialdrainScreen() {
     val navBarOrder = hostTabs.tabs
     val activeConfig = hostTabs.config
     val noScreensConfigured = hostTabs.noScreensConfigured
-    fun tabOf(screen: Screen): Tab? = hostTabs.tabOf(screen, currentTabId)
-    val currentTab = if (currentScreen in BROWSE_SCREENS) tabOf(currentScreen) else null
+    fun tabOf(screen: Screen): Tab? = hostTabs.tabOf(screen, navigator.tabId)
+    val currentTab = if (navigator.screen in BROWSE_SCREENS) tabOf(navigator.screen) else null
     @Composable
     fun screenTitle(screen: Screen): String = tabOf(screen)?.title ?: screen.title
-    LaunchedEffect(navBarOrder, currentScreen) {
+    LaunchedEffect(navBarOrder, navigator.screen) {
         // A tab the new host doesn't offer falls back to the first one it does (e.g. Upload isn't reachable on a
         // host which only turned on Filesystem, even if Upload was the screen open before switching to it). Also
         // checked when the screen changes: a host added or switched to from Settings only meets its tabs when Settings
         // goes back to the screen open before it, and with a single tab there's no bar to leave a missing one by
-        if (currentScreen in BROWSE_SCREENS && tabOf(currentScreen) == null && navBarOrder.isNotEmpty()) {
-            currentScreen = navBarOrder.first().screen
-            currentTabId = navBarOrder.first().id
+        if (navigator.screen in BROWSE_SCREENS && tabOf(navigator.screen) == null && navBarOrder.isNotEmpty()) {
+            navigator.fallBackTo(navBarOrder.first())
         }
     }
     LaunchedEffect(currentTab?.id) { currentTab?.let { appContainer.appSettings.lastTabId = it.id } }
     // The details take away what the tab they're opened from does (see FilesViewModel.setTabLimits): the tab shown, or
     // the one the details were opened from
-    val openingTab = currentTab ?: tabOf(previousScreen)?.takeIf { previousScreen in BROWSE_SCREENS }
+    val openingTab = currentTab ?: tabOf(navigator.previousScreen)?.takeIf { navigator.previousScreen in BROWSE_SCREENS }
     LaunchedEffect(openingTab?.config?.disabledCapabilities) {
         filesViewModel.setTabLimits(openingTab?.config?.disabledCapabilities ?: emptySet())
     }
@@ -276,8 +268,8 @@ fun MaterialdrainScreen() {
     // An archive opened as a folder from a Files or Lists tab, in place of its files until it's closed
     val openArchives = rememberSaveable(saver = OpenArchivesSaver) { mutableStateMapOf() }
     val shownNow = Shown(
-        currentScreen, currentTab, activeHostId,
-        archive = if (currentScreen == Screen.Files || currentScreen == Screen.Lists) openArchives["$activeHostId:${currentTab?.id}"] else null
+        navigator.screen, currentTab, activeHostId,
+        archive = if (navigator.screen == Screen.Files || navigator.screen == Screen.Lists) openArchives["$activeHostId:${currentTab?.id}"] else null
     )
     // The actions of each page shown (see BrowserScreen), by Shown.key, for the ⋮ menu in the top bar; and the look of
     // its list, for the menu's View page
@@ -306,40 +298,6 @@ fun MaterialdrainScreen() {
     val listsListState = rememberLazyListState()
     val listContentsListState = rememberLazyListState()
 
-    // Set when a file's details lead on to what's inside the file (see browseArchive), which is deeper, not back
-    var goingDeeper by remember { mutableStateOf(false) }
-    // Set when going back from inside an archive to its details, which is out of it, not deeper
-    var goingBack by remember { mutableStateOf(false) }
-    // The Filesystem tab whose archive was left for its details: it goes up to the folder the archive is in once its page
-    // has slid out, or before anything else is opened
-    var leavingArchive by remember { mutableStateOf<FilesystemViewModel?>(null) }
-    val finishLeavingArchive = {
-        leavingArchive?.let { browser ->
-            leavingArchive = null
-            browser.navigateToParentPath()
-        }
-        Unit
-    }
-    LaunchedEffect(leavingArchive) {
-        if (leavingArchive != null) {
-            delay(PAGE_TRANSITION_MS.toLong())
-            finishLeavingArchive()
-        }
-    }
-    val navigateTo = { screen: Screen ->
-        if (currentScreen != screen) {
-            finishLeavingArchive()
-            goingDeeper = false
-            goingBack = false
-            previousScreen = currentScreen
-            currentScreen = screen
-        }
-    }
-    // A tab of the bar: the screen of its kind, as that tab
-    val selectTab = { tab: Tab ->
-        currentTabId = tab.id
-        navigateTo(tab.screen)
-    }
     // Where an archive in the details opens as a folder: the tab the details were opened from, or else the first which
     // can show one. A Filesystem tab goes to it as to any folder; over the others it's a page of its own
     val archiveScreens = setOf(Screen.Files, Screen.Lists, Screen.Filesystem)
@@ -349,21 +307,19 @@ fun MaterialdrainScreen() {
     val browseArchive: ((OpenArchive) -> Unit)? = archiveTab?.let { tab ->
         { archive ->
             filesViewModel.keepDetails("$activeHostId:${tab.id}", archive.ref)
-            leavingArchive = null
+            navigator.leavingArchive = null
             if (archiveFilesystem != null) archiveFilesystem.openArchive(archive.ref)
             else openArchives["$activeHostId:${tab.id}"] = archive
-            selectTab(tab)
-            goingDeeper = true
+            navigator.selectTab(tab, deeper = true)
         }
     }
     // Back from the top of an archive to the details it was opened from, in the tab [tabKey]
     val backToArchiveDetails = { tabKey: String ->
         filesViewModel.showKeptDetails(tabKey)
-        navigateTo(Screen.FileDetail)
-        goingBack = true
+        navigator.navigateTo(Screen.FileDetail, back = true)
     }
     // Remembered so the app opens where it was closed
-    LaunchedEffect(currentScreen) { appContainer.appSettings.lastScreen = currentScreen }
+    LaunchedEffect(navigator.screen) { appContainer.appSettings.lastScreen = navigator.screen }
 
     // The settings of one host: the account for the built-in Pixeldrain, its card in the custom hosts for the others.
     // Without a host, the custom hosts themselves
@@ -374,7 +330,7 @@ fun MaterialdrainScreen() {
             id?.let { hostsSettingsViewModel.focusHost(it) }
             settingsCategoryId = HOSTS_CATEGORY_ID
         }
-        navigateTo(Screen.Settings)
+        navigator.navigateTo(Screen.Settings)
     }
 
     // A match of a search everywhere (see GlobalSearch) on its way to being opened: on its own tab, so going back is to the
@@ -401,11 +357,11 @@ fun MaterialdrainScreen() {
             filesystemViewModelOf(place.hostId, place.tab, transferOwner, viewModelFactory)
                 .openFolder(if (node.isDirectory) node.ref.path else node.ref.path.trim('/').substringBeforeLast('/', ""))
         }
-        selectTab(place.tab)
+        navigator.selectTab(place.tab)
         if (!node.isDirectory) {
             filesViewModel.setNeighbours(emptyList(), byNode = false)
             if (place.tab.screen == Screen.Filesystem) filesViewModel.setFileInfoFromNode(node) else filesViewModel.fetchFileInfo(node.key)
-            navigateTo(Screen.FileDetail)
+            navigator.navigateTo(Screen.FileDetail)
         }
     }
 
@@ -414,8 +370,8 @@ fun MaterialdrainScreen() {
     // everywhere
     var showSearchModal by rememberSaveable { mutableStateOf(false) }
     val globalSearchOn by appContainer.appSettings.globalSearch.collectAsState()
-    val searchAvailable = currentScreen == Screen.Files || currentScreen == Screen.Filesystem ||
-        (currentScreen == Screen.Lists && (listOpened || globalSearchOn))
+    val searchAvailable = navigator.screen == Screen.Files || navigator.screen == Screen.Filesystem ||
+        (navigator.screen == Screen.Lists && (listOpened || globalSearchOn))
     LaunchedEffect(searchAvailable) { if (!searchAvailable) showSearchModal = false }
     // The screen behind the search modal is blurred (Android 12 and up, see SearchModal), easing in and out
     val searchBlur by animateDpAsState(
@@ -425,7 +381,7 @@ fun MaterialdrainScreen() {
     )
     // The details page reopens the file it showed; when that file can't be found, the Files screen is shown instead
     LaunchedEffect(Unit) {
-        if (currentScreen == Screen.FileDetail && !filesViewModel.restoreOpenedFile()) navigateTo(Screen.Files)
+        if (navigator.screen == Screen.FileDetail && !filesViewModel.restoreOpenedFile()) navigator.navigateTo(Screen.Files)
     }
 
     // Back after a long time away (see AwayReset): the screen "Open on" opens on, or the last tab, at its top, with the
@@ -436,12 +392,10 @@ fun MaterialdrainScreen() {
     LaunchedEffect(freshStartAt) {
         if (freshStartAt <= handledFreshStartAt) return@LaunchedEffect
         handledFreshStartAt = freshStartAt
-        val lastTab = navBarOrder.firstOrNull { it.id == currentTabId }
-            ?: tabOf(currentScreen).takeIf { currentScreen in BROWSE_SCREENS }
+        val lastTab = navBarOrder.firstOrNull { it.id == navigator.tabId }
+            ?: tabOf(navigator.screen).takeIf { navigator.screen in BROWSE_SCREENS }
         val target = appContainer.appSettings.startScreen.value ?: lastTab?.screen ?: Screen.Files
-        tabOf(target)?.let { currentTabId = it.id }
-        previousScreen = target
-        currentScreen = target
+        navigator.startOn(target, tabOf(target))
         settingsCategoryId = null
         showSearchModal = false
         openArchives.clear()
@@ -464,11 +418,11 @@ fun MaterialdrainScreen() {
         if (uploadOnlyHost) {
             val uris = pendingShares
             appContainer.pendingShares.value = emptyList()
-            tabOf(Screen.Upload)?.let(selectTab)
+            tabOf(Screen.Upload)?.let(navigator::selectTab)
             uploadViewModel.onFilesSelected(uris, context)
-        } else if (currentScreen !in setOf(Screen.Files, Screen.Filesystem, Screen.Lists)) {
+        } else if (navigator.screen !in setOf(Screen.Files, Screen.Filesystem, Screen.Lists)) {
             // Opened on a page without the bar (the settings, a file's details): to the first place that takes them
-            navBarOrder.firstOrNull { it.screen == Screen.Files || it.screen == Screen.Filesystem }?.let(selectTab)
+            navBarOrder.firstOrNull { it.screen == Screen.Files || it.screen == Screen.Filesystem }?.let(navigator::selectTab)
         }
     }
     val sharedUpload = pendingShares.takeIf { it.isNotEmpty() && !uploadOnlyHost }?.let { uris ->
@@ -498,25 +452,25 @@ fun MaterialdrainScreen() {
             is PendingOpen.ToScreen -> if (open.screen == Screen.Upload && tabOf(Screen.Upload) == null) {
                 uploadPicker.launch("*/*")
             } else {
-                tabOf(open.screen)?.let(selectTab) ?: navigateTo(open.screen)
+                tabOf(open.screen)?.let(navigator::selectTab) ?: navigator.navigateTo(open.screen)
             }
             is PendingOpen.PixeldrainFile -> {
                 appContainer.providerConfigStore.setActive(PIXELDRAIN_PROVIDER_ID)
                 filesViewModel.setNeighbours(emptyList(), byNode = false)
                 filesViewModel.fetchFileInfo(open.id)
-                navigateTo(Screen.FileDetail)
+                navigator.navigateTo(Screen.FileDetail)
             }
             is PendingOpen.PixeldrainList -> {
                 appContainer.providerConfigStore.setActive(PIXELDRAIN_PROVIDER_ID)
                 // Its title and count come with its files
                 listViewModel.openList(FileList(id = open.id, title = "", fileCount = 0, canEdit = false))
-                navigateTo(Screen.Lists)
+                navigator.navigateTo(Screen.Lists)
             }
             // Shared text: on an upload-only host, into its Upload tab's text; elsewhere a text file, which waits for its
             // place as shared files do
             is PendingOpen.Text -> if (tabOf(Screen.Upload) != null && uploadOnlyHost) {
                 uploadViewModel.onTextToUploadChanged(open.text)
-                tabOf(Screen.Upload)?.let(selectTab)
+                tabOf(Screen.Upload)?.let(navigator::selectTab)
             } else {
                 appContainer.pendingShares.value = listOf(sharedTextFile(context, open.text))
             }
@@ -531,33 +485,33 @@ fun MaterialdrainScreen() {
     // The back gesture out of a file's details (Android 14 and up shows it as it's made): the page shrinks back with the
     // swipe, and goes when it's let go; a gesture given up on puts it back
     var detailsBackProgress by remember { mutableFloatStateOf(0f) }
-    PredictiveBackHandler(enabled = currentScreen == Screen.FileDetail) { progress ->
+    PredictiveBackHandler(enabled = navigator.screen == Screen.FileDetail) { progress ->
         try {
             progress.collect { event -> detailsBackProgress = event.progress }
-            navigateTo(previousScreen)
+            navigator.goBack()
         } catch (e: CancellationException) {
             detailsBackProgress = 0f
             throw e
         }
     }
-    LaunchedEffect(currentScreen) { if (currentScreen != Screen.FileDetail) detailsBackProgress = 0f }
+    LaunchedEffect(navigator.screen) { if (navigator.screen != Screen.FileDetail) detailsBackProgress = 0f }
     // A swipe to the file beside this one in the details (Look and feel, Swipe between files) moves like a change of page,
     // see the details below
     val fileSwap = remember { PageSwap() }
     val detailsLayer = rememberGraphicsLayer()
     var fileSwipeJob by remember { mutableStateOf<Job?>(null) }
-    LaunchedEffect(currentScreen) {
-        if (currentScreen != Screen.FileDetail) {
+    LaunchedEffect(navigator.screen) {
+        if (navigator.screen != Screen.FileDetail) {
             fileSwipeJob?.cancel()
             fileSwap.reset()
         }
     }
 
-    LaunchedEffect(currentScreen) {
-        Log.d("App", "currentScreen changed to: ${currentScreen.name}")
+    LaunchedEffect(navigator.screen) {
+        Log.d("App", "currentScreen changed to: ${navigator.screen.name}")
         // The next visit of the settings starts at the list of categories
-        if (currentScreen != Screen.Settings) settingsCategoryId = null
-        if (currentScreen != Screen.FileDetail) {
+        if (navigator.screen != Screen.Settings) settingsCategoryId = null
+        if (navigator.screen != Screen.FileDetail) {
             filesViewModel.clearUserFilesError()
             filesViewModel.clearApiKeyMissingError()
             // Once the details have slid out: until then they still show the file, instead of "File details not
@@ -575,14 +529,14 @@ fun MaterialdrainScreen() {
             .collect { (failed, error) ->
                 if (failed != null) {
                     dialog = AppDialog.UploadFailed(failed.message ?: res.getString(R.string.app_unknown_error))
-                } else if (error != null && dialog == null && currentScreen == Screen.Upload) {
+                } else if (error != null && dialog == null && navigator.screen == Screen.Upload) {
                     dialog = AppDialog.UploadError(error)
                 }
             }
     }
 
-    LaunchedEffect(uploadApiKeyMissing, currentScreen) {
-        if (uploadApiKeyMissing && (currentScreen == Screen.Upload || currentScreen == Screen.Files)) dialog = AppDialog.UploadApiKeyRequired
+    LaunchedEffect(uploadApiKeyMissing, navigator.screen) {
+        if (uploadApiKeyMissing && (navigator.screen == Screen.Upload || navigator.screen == Screen.Files)) dialog = AppDialog.UploadApiKeyRequired
     }
     // An upload which put new files on the host (the Files screen's, see UploadViewModel.uploadNow): its list shows them
     LaunchedEffect(uploadViewModel) {
@@ -625,19 +579,19 @@ fun MaterialdrainScreen() {
     // The file whose details are open was deleted: there's nothing left to show, so back to where it was opened from
     LaunchedEffect(filesViewModel) {
         filesViewModel.fileDeleted.collect {
-            if (currentScreen == Screen.FileDetail) {
-                navigateTo(previousScreen)
+            if (navigator.screen == Screen.FileDetail) {
+                navigator.goBack()
             }
         }
     }
 
-    if (fileInfoApiKeyMissing && (currentScreen == Screen.Files || currentScreen == Screen.FileDetail) &&
+    if (fileInfoApiKeyMissing && (navigator.screen == Screen.Files || navigator.screen == Screen.FileDetail) &&
         !userFilesListError.isNullOrBlank() &&
         dialog == null && !fileInfoInitiateDelete) {
-        LaunchedEffect(true, currentScreen, userFilesListError) {
+        LaunchedEffect(true, navigator.screen, userFilesListError) {
             val message = filesUiState.userFilesListErrorMessage
             if (message != null && message.contains("API Key", ignoreCase = true)) {
-                dialog = AppDialog.FilesApiKeyRequired(onDetails = currentScreen == Screen.FileDetail, message = message)
+                dialog = AppDialog.FilesApiKeyRequired(onDetails = navigator.screen == Screen.FileDetail, message = message)
             }
         }
     }
@@ -659,7 +613,7 @@ fun MaterialdrainScreen() {
         derivedStateOf {
             screenFab(
                 resources = resources,
-                screen = currentScreen,
+                screen = navigator.screen,
                 canUpload = uploadUiState.hasUploadable && !uploadUiState.isLoading,
                 onUpload = { if (uploadUiState.hasUploadable && !uploadUiState.isLoading) uploadViewModel.upload() },
                 settingsHasSaveButton = catalog.firstOrNull { it.id == settingsCategoryId }?.hasSaveButton == true,
@@ -726,52 +680,52 @@ fun MaterialdrainScreen() {
         ) {
         Row(modifier = Modifier.fillMaxSize()) {
         if (useRail) {
-            AppNavigationRail(currentTab, navBarOrder, onTabSelected = selectTab, alwaysShowLabels = barLabels)
+            AppNavigationRail(currentTab, navBarOrder, onTabSelected = navigator::selectTab, alwaysShowLabels = barLabels)
         }
         Scaffold(
             modifier = Modifier.weight(1f),
             topBar = {
                 Column {
                     AppTopBar(
-                        currentScreen = currentScreen,
-                        title = when (currentScreen) {
+                        currentScreen = navigator.screen,
+                        title = when (navigator.screen) {
                             // The name is under the preview (see FileDetailsScreen), not up here as well
                             Screen.FileDetail -> ""
                             Screen.Settings -> settingsCategory(settingsCategoryId)?.title ?: Screen.Settings.title
-                            else -> screenTitle(currentScreen)
+                            else -> screenTitle(navigator.screen)
                         },
                         reduceMotion = reduceMotion,
                         searchAvailable = searchAvailable,
                         onBack = {
-                            when (currentScreen) {
+                            when (navigator.screen) {
                                 Screen.FileDetail -> {
-                                    navigateTo(previousScreen)
+                                    navigator.goBack()
                                 }
                                 // Back leaves a category first, then the settings
-                                else -> if (settingsCategoryId != null) settingsCategoryId = null else navigateTo(previousScreen)
+                                else -> if (settingsCategoryId != null) settingsCategoryId = null else navigator.goBack()
                             }
                         },
                         onSearch = { showSearchModal = true },
                         // A file's details have their own buttons for what's done with the file, and the settings
                         // are where the menu leads: neither has the menu
-                        menu = if (currentScreen == Screen.FileDetail || currentScreen == Screen.Settings) null else { {
+                        menu = if (navigator.screen == Screen.FileDetail || navigator.screen == Screen.Settings) null else { {
                             OverflowMenuButton(contentDescription = stringResource(R.string.common_more_options), buttonSize = 48.dp) { close ->
                                 // Read only while the menu is open, so a change of the order doesn't redraw the bar
                                 val sortField by appContainer.appSettings.sortField.collectAsState()
                                 val sortAscending by appContainer.appSettings.sortAscending.collectAsState()
                                 // Every list that's sorted: not the upload screen, nor the overview of the lists (by name)
-                                val sortable = currentScreen == Screen.Files || currentScreen == Screen.Filesystem ||
-                                    (currentScreen == Screen.Lists && listOpened)
+                                val sortable = navigator.screen == Screen.Files || navigator.screen == Screen.Filesystem ||
+                                    (navigator.screen == Screen.Lists && listOpened)
                                 ScreenMenuEntries(
                                     close = close,
                                     sort = if (sortable) SortChoice(sortField, sortAscending, appContainer.appSettings::changeSortOrder) else null,
                                     actions = screenActions[shownNow.key].orEmpty(),
-                                    onOpenSettings = { navigateTo(Screen.Settings) },
+                                    onOpenSettings = { navigator.navigateTo(Screen.Settings) },
                                     view = screenViews[shownNow.key]
                                 )
                             }
                         } },
-                        hostSwitcher = if (currentScreen !in BROWSE_SCREENS) null else { {
+                        hostSwitcher = if (navigator.screen !in BROWSE_SCREENS) null else { {
                         HostSwitcher(
                             hosts = hostOptions(appContainer.providerConfigStore, sessionManager, loggedInUser),
                             activeId = activeHostId,
@@ -785,14 +739,14 @@ fun MaterialdrainScreen() {
                         )
                         } }
                     )
-                    TransferBarSlot(currentScreen, uploadViewModel, filesystemViewModel, filesViewModel)
+                    TransferBarSlot(navigator.screen, uploadViewModel, filesystemViewModel, filesViewModel)
                 }
             },
             bottomBar = {
                 // Above the upload button, so the button slides down behind the bar
                 Column(modifier = Modifier.zIndex(2f)) {
                 // The bottom bar's own visibility (or the tab strip's), which the miniplayer above it needs too
-                val navigationBarShown = !useRail && currentScreen != Screen.FileDetail && navBarOrder.size > 1
+                val navigationBarShown = !useRail && navigator.screen != Screen.FileDetail && navBarOrder.size > 1
                 // The song playing in the background, above the bar. Not while items are selected, whose bar has the
                 // bottom then, nor on the details of the song itself while they show its own card: once that's
                 // scrolled away, it comes in
@@ -800,7 +754,7 @@ fun MaterialdrainScreen() {
                     BackgroundMiniPlayer(
                         song = backgroundSong,
                         visible = !selectingItems,
-                        hiddenSongId = if (currentScreen == Screen.FileDetail && songCardShown) {
+                        hiddenSongId = if (navigator.screen == Screen.FileDetail && songCardShown) {
                             filesUiState.fileInfo?.let { filesViewModel.rawUrlFor(it) }
                         } else null,
                         aboveSystemBar = !navigationBarShown,
@@ -817,10 +771,10 @@ fun MaterialdrainScreen() {
                     exit = if (reduceMotion) fadeOut(tween(100)) else fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top)
                 ) {
                     if (gestureNav) {
-                        TabStrip(currentTab, navBarOrder, onTabSelected = selectTab, modifier = Modifier.keepsMenusAbove())
+                        TabStrip(currentTab, navBarOrder, onTabSelected = navigator::selectTab, modifier = Modifier.keepsMenusAbove())
                     } else {
                         BottomNavigationBar(
-                            currentTab, navBarOrder, onTabSelected = selectTab, modifier = Modifier.keepsMenusAbove(), alwaysShowLabels = barLabels
+                            currentTab, navBarOrder, onTabSelected = navigator::selectTab, modifier = Modifier.keepsMenusAbove(), alwaysShowLabels = barLabels
                         )
                     }
                 }
@@ -853,28 +807,14 @@ fun MaterialdrainScreen() {
                     val next = if (index == -1) null else navBarOrder.getOrNull(if (toNext) index + 1 else index - 1)
                     next?.let {
                         if (gestureNav) appHaptics.perform(HapticKind.THRESHOLD, HapticPlace.NAV_SWIPE)
-                        selectTab(it)
+                        navigator.selectTab(it)
                     }
                 },
                 // The tab too: two tabs of one kind (two Filesystem tabs) are two pages, moved between like any tabs. Not
                 // the host: switching hosts on the same tab changes the page in place instead of sliding
                 contentKey = { Triple(it.screen, it.tab?.id, it.archive?.openedAt) },
                 transitionSpec = {
-                    val initialIndex = navBarOrder.indexOf(initialState.tab)
-                    val targetIndex = navBarOrder.indexOf(targetState.tab)
-                    val forward = when {
-                        // Into an archive: from its details, or over the tab it's in
-                        initialState.screen == Screen.FileDetail && goingDeeper -> true
-                        targetState.screen == Screen.FileDetail && goingBack -> false
-                        initialIndex == targetIndex && initialState.screen == targetState.screen -> targetState.archive != null
-                        // Between two tabs: the way they lie in the navigation bar
-                        initialIndex != -1 && targetIndex != -1 -> targetIndex > initialIndex
-                        // Into a screen that isn't a tab (a file's details, the settings) is deeper, out of one back
-                        targetIndex == -1 && initialIndex != -1 -> true
-                        initialIndex == -1 && targetIndex != -1 -> false
-                        else -> targetState.screen.ordinal > initialState.screen.ordinal
-                    }
-                    pageTransition(forward, reduceMotion)
+                    pageTransition(navigator.isForward(initialState, targetState, navBarOrder), reduceMotion)
                 },
                 label = "screenTransition"
             ) { shown ->
@@ -956,7 +896,7 @@ fun MaterialdrainScreen() {
                                     else -> filesystemListStates.of("${shown.hostId}:${targetTab?.id}")
                                 },
                                 folderScrollState = { path -> filesystemListStates.of("${shown.hostId}:${targetTab?.id}:$path") },
-                                onFileSelected = { navigateTo(Screen.FileDetail) },
+                                onFileSelected = { navigator.navigateTo(Screen.FileDetail) },
                                 fabHeight = fabHeightDp,
                                 isFabVisible = isFabVisible,
                                 onActionsChange = { screenActions[shown.key] = it },
@@ -977,7 +917,7 @@ fun MaterialdrainScreen() {
                                     if (!filesViewModel.hasKeptDetails(tabKey, archive)) null else {
                                         {
                                             backToArchiveDetails(tabKey)
-                                            leavingArchive = tabFilesystem
+                                            navigator.leavingArchive = tabFilesystem
                                         }
                                     }
                                 },
@@ -1072,7 +1012,7 @@ fun MaterialdrainScreen() {
                             hostsSettingsViewModel = hostsSettingsViewModel,
                             fabHeight = fabHeightDp,
                             isFabVisible = isFabVisible,
-                            onNavigateBack = { navigateTo(previousScreen) }
+                            onNavigateBack = { navigator.goBack() }
                         )
                     }
                 }
@@ -1089,7 +1029,7 @@ fun MaterialdrainScreen() {
             onClosed = { dialog = null },
             onOpenAccountSettings = {
                 settingsCategoryId = ACCOUNT_CATEGORY_ID
-                navigateTo(Screen.Settings)
+                navigator.navigateTo(Screen.Settings)
             },
             confirmDelete = fileInfoInitiateDelete,
             uploadViewModel = uploadViewModel,
