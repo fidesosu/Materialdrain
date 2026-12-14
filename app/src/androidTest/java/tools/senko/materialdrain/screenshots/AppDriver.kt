@@ -90,12 +90,12 @@ class AppDriver {
         scenario?.close()
         scenario = null
         with(settings) {
-            setGridView(false)
-            setCompactRows(false)
-            setGestureNavigation(false)
-            setStartScreen(null)
+            gridView.set(false)
+            compactRows.set(false)
+            gestureNavigation.set(false)
+            startScreen.set(null)
             setBiometricLock(false)
-            setBlockScreenshots(false)
+            blockScreenshots.set(false)
             setThemeMode(ThemeMode.LIGHT)
             openedFile = null
             openedList = null

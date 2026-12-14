@@ -26,7 +26,7 @@ class AwayResetTest {
     fun setUp() {
         settings = AppSettings(RuntimeEnvironment.getApplication())
         reset = AwayReset(settings) { clock }
-        settings.setFreshStartAfterMinutes(60)
+        settings.freshStartAfterMinutes.set(60)
         settings.setFilesystemPath("host", "photos/2026")
         settings.openedList = SavedOpenedList("host", FileList("a", "Holiday", fileCount = 3, canEdit = true))
         settings.openedFile = SavedOpenedFile("host", "abc", "")
@@ -62,7 +62,7 @@ class AwayResetTest {
 
     @Test
     fun neverStartsFreshWhenTurnedOff() {
-        settings.setFreshStartAfterMinutes(0)
+        settings.freshStartAfterMinutes.set(0)
         awayFor(10_000)
         assertKept()
     }

@@ -37,7 +37,7 @@ class GlobalSearchTest {
         with(app.settings) {
             setSearchAllHosts(false)
             setGlobalSearch(false)
-            setSearchEverywhere(true)
+            searchEverywhere.set(true)
         }
         app.reset()
     }
@@ -113,7 +113,7 @@ class GlobalSearchTest {
 
     @Test
     fun theListsOverviewHasOnlyTheSearchEverywhere(): Unit = with(app) {
-        startOnFiles { setGlobalSearch(true); setSearchEverywhere(false) }
+        startOnFiles { setGlobalSearch(true); searchEverywhere.set(false) }
         tapTab("Lists")
         waitText("Mixtape")
         search("Lighthouse")

@@ -52,7 +52,7 @@ class AppLockCompatTest {
     @Test
     fun lockTurnsOffAfterTheScreenLockIsRemoved() {
         Screenshots.shell("locksettings set-pin $PIN")
-        app.prepare { setBiometricLock(true); setLockTimeoutSeconds(300) }
+        app.prepare { setBiometricLock(true); lockTimeoutSeconds.set(300) }
         app.launch()
         app.dismissUnlockPrompt()
         InstrumentationRegistry.getInstrumentation().runOnMainSync { app.container.appLock.unlock() }
@@ -70,7 +70,7 @@ class AppLockCompatTest {
      */
     @Test
     fun appOpensWhenTheScreenLockIsGone() {
-        app.prepare { setBiometricLock(true); setLockTimeoutSeconds(0) }
+        app.prepare { setBiometricLock(true); lockTimeoutSeconds.set(0) }
         app.launch()
         app.tapTab("Files")
         app.waitText("Sunset over the bay")

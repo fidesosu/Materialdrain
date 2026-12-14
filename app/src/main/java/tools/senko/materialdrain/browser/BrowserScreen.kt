@@ -533,7 +533,7 @@ fun BrowserScreen(
                     BrowserMode.LISTS -> openedList?.title.orEmpty()
                 },
                 everywhere = everywhere,
-                onChange = appSettings::setSearchEverywhere
+                onChange = appSettings.searchEverywhere::set
             )
         )
     }

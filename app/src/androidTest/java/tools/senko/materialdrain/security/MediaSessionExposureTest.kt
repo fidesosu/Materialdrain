@@ -24,14 +24,14 @@ class MediaSessionExposureTest {
 
     @After
     fun tearDown() {
-        app.settings.setBackgroundAudio(false)
+        app.settings.backgroundAudio.set(false)
         app.reset()
     }
 
     @Test
     fun anotherAppCantReadTheQueue() {
         assumeTrue("The probe app isn't installed", Screenshots.shell("pm list packages probe.media").contains("probe.media"))
-        app.start { setBackgroundAudio(true) }
+        app.start { backgroundAudio.set(true) }
         app.openFolder("Music")
         app.playSong("Night drive.mp3")
 

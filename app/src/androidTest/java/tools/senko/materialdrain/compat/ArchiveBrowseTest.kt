@@ -29,7 +29,7 @@ class ArchiveBrowseTest {
     fun tearDown() {
         changedHost?.let { (id, source) -> app.container.providerConfigStore.saveEdit(id, source) }
         savedZips().forEach { context.contentResolver.delete(it, null, null) }
-        app.settings.setDataSaver(false)
+        app.settings.dataSaver.set(false)
         app.reset()
     }
 
@@ -179,7 +179,7 @@ class ArchiveBrowseTest {
 
     @Test
     fun anArchiveIsSearchedLikeAFolderAndStaysOpen(): Unit = with(app) {
-        start { setGridView(true) }
+        start { gridView.set(true) }
         openFolder("Projects")
         waitText("Locked.zip")
         tapDesc("More options for Project backup.zip")
@@ -203,7 +203,7 @@ class ArchiveBrowseTest {
 
     @Test
     fun theDataSaverLoadsNothingOfAnArchiveByItself(): Unit = with(app) {
-        start { setDataSaver(true) }
+        start { dataSaver.set(true) }
         openFolder("Projects")
         fake.requests.clear()
         openFile("Project backup.zip", By.text("Browse"))

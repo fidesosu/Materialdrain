@@ -53,14 +53,14 @@ class ScreenshotTest {
         shot("menu-view")
         back("Sunset over the bay")
 
-        settings.setGridView(true)
+        settings.gridView.set(true)
         Thread.sleep(500)
         shot("files-grid")
-        settings.setGridView(false)
-        settings.setCompactRows(true)
+        settings.gridView.set(false)
+        settings.compactRows.set(true)
         Thread.sleep(500)
         shot("files-compact")
-        settings.setCompactRows(false)
+        settings.compactRows.set(false)
         Thread.sleep(500)
 
         tapDesc("More options for City lights.png")
@@ -169,7 +169,7 @@ class ScreenshotTest {
         device.pressBack()
         device.pressBack()
 
-        settings.setGestureNavigation(true)
+        settings.gestureNavigation.set(true)
         waitText("Sunset over the bay")
         Thread.sleep(500)
         shot("navigation-swipes")
@@ -180,7 +180,7 @@ class ScreenshotTest {
     /** The players over the app (mini, full and compact) are those of songs going on in the background, a setting. */
     @Test
     fun e_songs(): Unit = with(app) {
-        start { setBackgroundAudio(true) }
+        start { backgroundAudio.set(true) }
         openFolder("Music")
         openFile("Night drive.mp3", By.desc("Play"))
         tapDesc("Play")
@@ -198,12 +198,12 @@ class ScreenshotTest {
         Thread.sleep(500)
         shot("player-mini")
 
-        settings.setCompactPlayer(true)
+        settings.compactPlayer.set(true)
         // The miniplayer opens the player when tapped (its artist, which only it shows on its own line)
         tap("Neon Harbour")
         Thread.sleep(800)
         shot("player-compact")
-        settings.setCompactPlayer(false)
-        settings.setBackgroundAudio(false)
+        settings.compactPlayer.set(false)
+        settings.backgroundAudio.set(false)
     }
 }

@@ -1,5 +1,7 @@
 package tools.senko.materialdrain.settings.ui
 
+import tools.senko.materialdrain.settings.Setting
+import androidx.compose.runtime.collectAsState
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -33,7 +35,16 @@ sealed interface SettingsItem {
         val isChecked: @Composable SettingsEnvironment.() -> Boolean,
         val onCheckedChange: SettingsEnvironment.(Boolean) -> Unit,
         val children: List<SettingsItem> = emptyList()
-    ) : SettingsItem
+    ) : SettingsItem {
+        /** One which is a [setting] as it is, with nothing more to changing it. */
+        constructor(
+            title: String,
+            summary: String? = null,
+            info: String? = null,
+            setting: SettingsEnvironment.() -> Setting<Boolean>,
+            children: List<SettingsItem> = emptyList()
+        ) : this(title, summary, info, { setting().collectAsState().value }, { setting().set(it) }, children)
+    }
 
     /** One of a few [options] (their labels and values), chosen with buttons side by side in the row: never a menu. */
     class Choice<T>(
@@ -43,7 +54,16 @@ sealed interface SettingsItem {
         val options: List<Pair<String, T>>,
         val selected: @Composable SettingsEnvironment.() -> T,
         val onSelect: SettingsEnvironment.(T) -> Unit
-    ) : SettingsItem
+    ) : SettingsItem {
+        /** One which is a [setting] as it is, with nothing more to changing it. */
+        constructor(
+            title: String,
+            summary: String? = null,
+            info: String? = null,
+            options: List<Pair<String, T>>,
+            setting: SettingsEnvironment.() -> Setting<T>
+        ) : this(title, summary, info, options, { setting().collectAsState().value }, { setting().set(it) })
+    }
 
     /** A row which does something when it is tapped; [external] when that leaves the app (marked with ↗). */
     class Action(

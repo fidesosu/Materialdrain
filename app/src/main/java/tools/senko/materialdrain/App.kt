@@ -199,7 +199,7 @@ fun MaterialdrainScreen() {
     // The app's vibrations, as the Feedback settings have them (see AppHaptics)
     val appHaptics = rememberAppHaptics(appContainer.appSettings)
     val listLook = rememberListLook(appContainer.appSettings)
-    val videoLoop = remember(loopVideos) { VideoLoopSetting(loopVideos, appContainer.appSettings::setLoopVideos) }
+    val videoLoop = remember(loopVideos) { VideoLoopSetting(loopVideos, appContainer.appSettings.loopVideos::set) }
     LaunchedEffect(hasActiveTransfers) {
         if (hasActiveTransfers && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED

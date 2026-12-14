@@ -101,41 +101,35 @@ private fun buildSettingsCatalog(resources: Resources): List<SettingsCategory> =
                 title = resources.getString(R.string.settings_data_saver),
                 summary = resources.getString(R.string.settings_load_things_only_when_tapped),
                 info = resources.getString(R.string.settings_thumbnails_previews_config_updates_and),
-                isChecked = { appSettings.dataSaver.collectAsState().value },
-                onCheckedChange = { appSettings.setDataSaver(it) },
+                setting = { appSettings.dataSaver },
                 children = listOf(
                     SettingsItem.Choice(
                         title = resources.getString(R.string.settings_applies),
                         info = resources.getString(R.string.settings_only_on_metered_networks_mobile),
                         options = listOf(resources.getString(R.string.settings_always) to false, resources.getString(R.string.settings_on_mobile_data) to true),
-                        selected = { appSettings.dataSaverMobileOnly.collectAsState().value },
-                        onSelect = { appSettings.setDataSaverMobileOnly(it) }
+                        setting = { appSettings.dataSaverMobileOnly }
                     ),
                     SettingsItem.Toggle(
                         title = resources.getString(R.string.browser_thumbnails),
                         summary = resources.getString(R.string.settings_tap_a_tile_to_load),
-                        isChecked = { appSettings.holdThumbnails.collectAsState().value },
-                        onCheckedChange = { appSettings.setHoldThumbnails(it) }
+                        setting = { appSettings.holdThumbnails }
                     ),
                     SettingsItem.Toggle(
                         title = resources.getString(R.string.settings_previews),
                         summary = resources.getString(R.string.settings_tap_load_preview_to_see),
-                        isChecked = { appSettings.holdPreviews.collectAsState().value },
-                        onCheckedChange = { appSettings.setHoldPreviews(it) }
+                        setting = { appSettings.holdPreviews }
                     ),
                     SettingsItem.Toggle(
                         title = resources.getString(R.string.settings_config_updates),
                         summary = resources.getString(R.string.settings_only_with_check_all_for),
                         info = resources.getString(R.string.settings_otherwise_checked_once_a_day),
-                        isChecked = { appSettings.holdConfigUpdates.collectAsState().value },
-                        onCheckedChange = { appSettings.setHoldConfigUpdates(it) }
+                        setting = { appSettings.holdConfigUpdates }
                     ),
                     SettingsItem.Toggle(
                         title = resources.getString(R.string.settings_host_checks),
                         summary = resources.getString(R.string.settings_only_with_refresh_in_the),
                         info = resources.getString(R.string.settings_otherwise_checked_every_few_minutes),
-                        isChecked = { appSettings.holdHostChecks.collectAsState().value },
-                        onCheckedChange = { appSettings.setHoldHostChecks(it) }
+                        setting = { appSettings.holdHostChecks }
                     )
                 )
             )
@@ -178,20 +172,17 @@ private fun buildSettingsCatalog(resources: Resources): List<SettingsCategory> =
                 title = resources.getString(R.string.settings_navigation),
                 info = resources.getString(R.string.settings_swipes_swipe_sideways_to_change),
                 options = listOf(resources.getString(R.string.settings_bottom_bar) to false, resources.getString(R.string.settings_swipes) to true),
-                selected = { appSettings.gestureNavigation.collectAsState().value },
-                onSelect = { appSettings.setGestureNavigation(it) }
+                setting = { appSettings.gestureNavigation }
             ),
             SettingsItem.Toggle(
                 title = resources.getString(R.string.settings_tab_labels),
                 summary = resources.getString(R.string.settings_on_every_tab_not_only),
-                isChecked = { appSettings.barLabels.collectAsState().value },
-                onCheckedChange = { appSettings.setBarLabels(it) }
+                setting = { appSettings.barLabels }
             ),
             SettingsItem.Choice(
                 title = resources.getString(R.string.settings_open_on),
                 options = listOf<Pair<String, Screen?>>(resources.getString(R.string.settings_last) to null) + START_SCREENS.map { resources.getString(it.titleRes) to it },
-                selected = { appSettings.startScreen.collectAsState().value },
-                onSelect = { appSettings.setStartScreen(it) }
+                setting = { appSettings.startScreen }
             ),
             SettingsItem.Choice(
                 title = resources.getString(R.string.settings_start_fresh_after),
@@ -204,67 +195,57 @@ private fun buildSettingsCatalog(resources: Resources): List<SettingsCategory> =
                     }
                     label to minutes
                 },
-                selected = { appSettings.freshStartAfterMinutes.collectAsState().value },
-                onSelect = { appSettings.setFreshStartAfterMinutes(it) }
+                setting = { appSettings.freshStartAfterMinutes }
             ),
             SettingsItem.Toggle(
                 title = resources.getString(R.string.settings_press_back_twice_to_close),
-                isChecked = { appSettings.confirmExit.collectAsState().value },
-                onCheckedChange = { appSettings.setConfirmExit(it) }
+                setting = { appSettings.confirmExit }
             ),
             SettingsItem.Toggle(
                 title = resources.getString(R.string.settings_swipe_between_files),
                 summary = resources.getString(R.string.settings_in_file_details_and_fullscreen),
-                isChecked = { appSettings.swipeBetweenFiles.collectAsState().value },
-                onCheckedChange = { appSettings.setSwipeBetweenFiles(it) }
+                setting = { appSettings.swipeBetweenFiles }
             ),
             SettingsItem.Toggle(
                 title = resources.getString(R.string.settings_swipe_between_tabs),
                 info = resources.getString(R.string.settings_always_on_with_swipe_navigation),
-                isChecked = { appSettings.swipeBetweenTabs.collectAsState().value },
-                onCheckedChange = { appSettings.setSwipeBetweenTabs(it) }
+                setting = { appSettings.swipeBetweenTabs }
             ),
             SettingsItem.Header(resources.getString(R.string.settings_file_lists)),
             SettingsItem.Toggle(
                 title = resources.getString(R.string.browser_grid),
                 summary = resources.getString(R.string.settings_tiles_instead_of_rows),
                 info = resources.getString(R.string.settings_the_default_change_one_folder),
-                isChecked = { appSettings.gridView.collectAsState().value },
-                onCheckedChange = { appSettings.setGridView(it) }
+                setting = { appSettings.gridView }
             ),
             SettingsItem.Toggle(
                 title = resources.getString(R.string.browser_compact_rows),
                 summary = resources.getString(R.string.settings_smaller_rows),
                 info = resources.getString(R.string.settings_the_default_change_one_folder),
-                isChecked = { appSettings.compactRows.collectAsState().value },
-                onCheckedChange = { appSettings.setCompactRows(it) }
+                setting = { appSettings.compactRows }
             ),
             SettingsItem.Toggle(
                 title = resources.getString(R.string.settings_dates_as_time_ago),
                 summary = resources.getString(R.string.settings_3_days_ago_instead_of),
-                isChecked = { appSettings.relativeDates.collectAsState().value },
-                onCheckedChange = { appSettings.setRelativeDates(it) }
+                setting = { appSettings.relativeDates }
             ),
             SettingsItem.Header(resources.getString(R.string.settings_previews_and_animations)),
             SettingsItem.Toggle(
                 title = resources.getString(R.string.settings_blurred_backdrop),
                 summary = resources.getString(R.string.settings_blurred_thumbnail_behind_previews),
                 info = resources.getString(R.string.settings_off_black_background),
-                isChecked = { appSettings.blurredBackdrop.collectAsState().value },
-                onCheckedChange = { appSettings.setBlurredBackdrop(it) }
+                setting = { appSettings.blurredBackdrop }
             ),
             SettingsItem.Toggle(
                 title = resources.getString(R.string.common_wrap_long_lines),
                 summary = resources.getString(R.string.settings_in_text_previews),
-                isChecked = { appSettings.textWrap.collectAsState().value },
-                onCheckedChange = { appSettings.setTextWrap(it) }
+                setting = { appSettings.textWrap }
             ),
             SettingsItem.Toggle(
                 title = resources.getString(R.string.settings_reduce_animations),
                 summary = resources.getString(R.string.settings_screens_only_fade),
                 info = resources.getString(R.string.settings_also_follows_android_s_animation),
-                isChecked = { appSettings.reduceAnimations.collectAsState().value },
-                onCheckedChange = { appSettings.setReduceAnimations(it) }
+                setting = { appSettings.reduceAnimations }
             )
         )
     ),
@@ -278,59 +259,50 @@ private fun buildSettingsCatalog(resources: Resources): List<SettingsCategory> =
         items = listOf(
             SettingsItem.Toggle(
                 title = resources.getString(R.string.settings_autoplay_videos),
-                isChecked = { appSettings.autoplay.collectAsState().value },
-                onCheckedChange = { appSettings.setAutoplay(it) }
+                setting = { appSettings.autoplay }
             ),
             SettingsItem.Toggle(
                 title = resources.getString(R.string.settings_resume_videos),
                 info = resources.getString(R.string.settings_remembers_the_last_200_videos),
-                isChecked = { appSettings.resumeVideos.collectAsState().value },
-                onCheckedChange = { appSettings.setResumeVideos(it) }
+                setting = { appSettings.resumeVideos }
             ),
             SettingsItem.Choice(
                 title = resources.getString(R.string.settings_skip_by),
                 summary = resources.getString(R.string.settings_the_skip_buttons_and_a),
                 options = SEEK_STEPS.map { "$it s" to it },
-                selected = { appSettings.seekStepSeconds.collectAsState().value },
-                onSelect = { appSettings.setSeekStepSeconds(it) }
+                setting = { appSettings.seekStepSeconds }
             ),
             SettingsItem.Choice(
                 title = resources.getString(R.string.settings_default_speed),
                 options = START_SPEEDS.map { speed -> (speed.toString().removeSuffix(".0") + "×") to speed },
-                selected = { appSettings.defaultSpeed.collectAsState().value },
-                onSelect = { appSettings.setDefaultSpeed(it) }
+                setting = { appSettings.defaultSpeed }
             ),
             SettingsItem.Toggle(
                 title = resources.getString(R.string.settings_brightness_and_volume_swipes),
                 summary = resources.getString(R.string.settings_in_the_video_player),
                 info = resources.getString(R.string.settings_left_side_brightness_right_side),
-                isChecked = { appSettings.playerGestures.collectAsState().value },
-                onCheckedChange = { appSettings.setPlayerGestures(it) }
+                setting = { appSettings.playerGestures }
             ),
             SettingsItem.Toggle(
                 title = resources.getString(R.string.settings_play_songs_in_the_background),
                 summary = resources.getString(R.string.settings_with_controls_in_the_notification),
                 info = resources.getString(R.string.settings_off_songs_stop_when_you),
-                isChecked = { appSettings.backgroundAudio.collectAsState().value },
-                onCheckedChange = { appSettings.setBackgroundAudio(it) }
+                setting = { appSettings.backgroundAudio }
             ),
             SettingsItem.Toggle(
                 title = resources.getString(R.string.settings_tint_the_player),
                 summary = resources.getString(R.string.settings_use_the_cover_s_colour),
-                isChecked = { appSettings.tintPlayer.collectAsState().value },
-                onCheckedChange = { appSettings.setTintPlayer(it) }
+                setting = { appSettings.tintPlayer }
             ),
             SettingsItem.Toggle(
                 title = resources.getString(R.string.settings_compact_player),
                 summary = resources.getString(R.string.settings_opens_as_a_card_not),
-                isChecked = { appSettings.compactPlayer.collectAsState().value },
-                onCheckedChange = { appSettings.setCompactPlayer(it) }
+                setting = { appSettings.compactPlayer }
             ),
             SettingsItem.Toggle(
                 title = resources.getString(R.string.settings_undo_closing_a_song),
                 summary = resources.getString(R.string.settings_after_swiping_the_miniplayer_away),
-                isChecked = { appSettings.undoCloseSong.collectAsState().value },
-                onCheckedChange = { appSettings.setUndoCloseSong(it) }
+                setting = { appSettings.undoCloseSong }
             )
         )
     ),
@@ -350,15 +322,13 @@ private fun buildSettingsCatalog(resources: Resources): List<SettingsCategory> =
                 title = resources.getString(R.string.settings_vibration),
                 summary = resources.getString(R.string.settings_when_a_swipe_would_do),
                 info = resources.getString(R.string.settings_also_follows_android_s_touch),
-                isChecked = { appSettings.vibration.collectAsState().value },
-                onCheckedChange = { appSettings.setVibration(it) },
+                setting = { appSettings.vibration },
                 children = listOf(
                     SettingsItem.Choice(
                         title = resources.getString(R.string.settings_strength),
                         info = resources.getString(R.string.settings_some_phones_only_tell_light),
                         options = VibrationStrength.entries.map { resources.getString(it.labelRes) to it },
-                        selected = { appSettings.vibrationStrength.collectAsState().value },
-                        onSelect = { appSettings.setVibrationStrength(it) }
+                        setting = { appSettings.vibrationStrength }
                     ),
                     SettingsItem.Button(
                         text = resources.getString(R.string.settings_try_it),
@@ -369,14 +339,12 @@ private fun buildSettingsCatalog(resources: Resources): List<SettingsCategory> =
                     SettingsItem.Toggle(
                         title = resources.getString(R.string.settings_song_player_swipes),
                         summary = resources.getString(R.string.settings_when_letting_go_would_open),
-                        isChecked = { appSettings.vibratePlayer.collectAsState().value },
-                        onCheckedChange = { appSettings.setVibratePlayer(it) }
+                        setting = { appSettings.vibratePlayer }
                     ),
                     SettingsItem.Toggle(
                         title = resources.getString(R.string.settings_navigation_swipes),
                         summary = resources.getString(R.string.settings_with_swipe_navigation),
-                        isChecked = { appSettings.vibrateNavSwipe.collectAsState().value },
-                        onCheckedChange = { appSettings.setVibrateNavSwipe(it) }
+                        setting = { appSettings.vibrateNavSwipe }
                     )
                 )
             )
@@ -394,31 +362,26 @@ private fun buildSettingsCatalog(resources: Resources): List<SettingsCategory> =
                 title = resources.getString(R.string.settings_hide, SEARCH_INDEX_FILE_NAME),
                 summary = resources.getString(R.string.settings_pixeldrain_s_own_index_of),
                 info = resources.getString(R.string.settings_pixeldrain_needs_it_and_recreates),
-                isChecked = { appSettings.hideSearchIndex.collectAsState().value },
-                onCheckedChange = { appSettings.setHideSearchIndex(it) }
+                setting = { appSettings.hideSearchIndex }
             ),
             SettingsItem.Toggle(
                 title = resources.getString(R.string.settings_folders_first),
-                isChecked = { appSettings.foldersFirst.collectAsState().value },
-                onCheckedChange = { appSettings.setFoldersFirst(it) }
+                setting = { appSettings.foldersFirst }
             ),
             SettingsItem.Toggle(
                 title = resources.getString(R.string.settings_copy_the_link_after_uploading),
                 info = resources.getString(R.string.settings_one_link_per_line_only),
-                isChecked = { appSettings.copyLinkAfterUpload.collectAsState().value },
-                onCheckedChange = { appSettings.setCopyLinkAfterUpload(it) }
+                setting = { appSettings.copyLinkAfterUpload }
             ),
             SettingsItem.Toggle(
                 title = resources.getString(R.string.settings_open_downloads_when_done),
                 summary = resources.getString(R.string.settings_single_files_only),
-                isChecked = { appSettings.openAfterDownload.collectAsState().value },
-                onCheckedChange = { appSettings.setOpenAfterDownload(it) }
+                setting = { appSettings.openAfterDownload }
             ),
             SettingsItem.Choice(
                 title = resources.getString(R.string.settings_download_into),
                 options = listOf(resources.getString(R.string.browser_download) to false, "Download/Materialdrain" to true),
-                selected = { appSettings.downloadSubfolder.collectAsState().value },
-                onSelect = { appSettings.setDownloadSubfolder(it) }
+                setting = { appSettings.downloadSubfolder }
             ),
             SettingsItem.Toggle(
                 title = resources.getString(R.string.settings_show_hosts_in_the_file),
@@ -431,14 +394,12 @@ private fun buildSettingsCatalog(resources: Resources): List<SettingsCategory> =
                 title = resources.getString(R.string.settings_upload_by_last_change),
                 summary = resources.getString(R.string.settings_oldest_first_one_file_at),
                 info = resources.getString(R.string.settings_keeps_upload_dates_in_order),
-                isChecked = { appSettings.uploadInModifiedOrder.collectAsState().value },
-                onCheckedChange = { appSettings.setUploadInModifiedOrder(it) }
+                setting = { appSettings.uploadInModifiedOrder }
             ),
             SettingsItem.Toggle(
                 title = resources.getString(R.string.settings_tap_twice_to_download),
                 summary = resources.getString(R.string.settings_in_a_file_s_details),
-                isChecked = { appSettings.confirmDownloadTap.collectAsState().value },
-                onCheckedChange = { appSettings.setConfirmDownloadTap(it) }
+                setting = { appSettings.confirmDownloadTap }
             )
         )
     ),
@@ -477,8 +438,7 @@ private fun buildSettingsCatalog(resources: Resources): List<SettingsCategory> =
                 title = resources.getString(R.string.settings_search_result_limit),
                 info = resources.getString(R.string.settings_lower_it_if_search_is),
                 options = SEARCH_RESULT_LIMITS.map { (if (it == 0) resources.getString(R.string.settings_no_limit) else "$it") to it },
-                selected = { appSettings.searchResultLimit.collectAsState().value },
-                onSelect = { appSettings.setSearchResultLimit(it) }
+                setting = { appSettings.searchResultLimit }
             )
         )
     ),
@@ -519,16 +479,14 @@ private fun buildSettingsCatalog(resources: Resources): List<SettingsCategory> =
                             }
                             label to seconds
                         },
-                        selected = { appSettings.lockTimeoutSeconds.collectAsState().value },
-                        onSelect = { appSettings.setLockTimeoutSeconds(it) }
+                        setting = { appSettings.lockTimeoutSeconds }
                     )
                 )
             ),
             SettingsItem.Toggle(
                 title = resources.getString(R.string.settings_block_screenshots),
                 summary = resources.getString(R.string.settings_and_hide_the_app_in),
-                isChecked = { appSettings.blockScreenshots.collectAsState().value },
-                onCheckedChange = { appSettings.setBlockScreenshots(it) }
+                setting = { appSettings.blockScreenshots }
             )
         )
     ),
@@ -556,8 +514,7 @@ private fun buildSettingsCatalog(resources: Resources): List<SettingsCategory> =
                 title = resources.getString(R.string.settings_check_when_the_app_opens),
                 summary = resources.getString(R.string.settings_shows_what_a_new_version),
                 info = resources.getString(R.string.settings_looks_on_github_where_the),
-                isChecked = { appSettings.checkUpdatesOnOpening.collectAsState().value },
-                onCheckedChange = { appSettings.setCheckUpdatesOnOpening(it) }
+                setting = { appSettings.checkUpdatesOnOpening }
             ),
             SettingsItem.Toggle(
                 title = resources.getString(R.string.settings_also_check_daily_in_the),
@@ -571,14 +528,12 @@ private fun buildSettingsCatalog(resources: Resources): List<SettingsCategory> =
                 title = resources.getString(R.string.settings_include_development_builds),
                 summary = resources.getString(R.string.settings_newer_and_may_have_bugs),
                 info = resources.getString(R.string.settings_development_builds_have_the_newest),
-                isChecked = { appSettings.includeDevUpdates.collectAsState().value },
-                onCheckedChange = { appSettings.setIncludeDevUpdates(it) }
+                setting = { appSettings.includeDevUpdates }
             ),
             SettingsItem.Toggle(
                 title = resources.getString(R.string.settings_show_what_s_new_after),
                 summary = resources.getString(R.string.settings_once_when_the_app_first),
-                isChecked = { appSettings.showWhatsNew.collectAsState().value },
-                onCheckedChange = { appSettings.setShowWhatsNew(it) }
+                setting = { appSettings.showWhatsNew }
             ),
             SettingsItem.Header(resources.getString(R.string.upload_links)),
             SettingsItem.Action(
