@@ -5,6 +5,10 @@ Nextcloud or other **WebDAV** server, an **S3** bucket, a Windows or NAS **SMB**
 describe in a small JSON file. Browse, upload, download, preview, search, share and organise them, all from one app,
 in Material 3.
 
+!!! note "Not an official Pixeldrain app"
+    Materialdrain is an unofficial fan project. It isn't made by, affiliated with or endorsed by the people behind
+    Pixeldrain, who own its name and logo.
+
 [Download the app](https://materialdrain.senko.tools/){ .md-button .md-button--primary }
 [Source code on GitHub](https://github.com/fidesosu/Materialdrain){ .md-button }
 

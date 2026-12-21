@@ -8,12 +8,16 @@ and the parts about the APK in the APK itself.
 
 - **No ads, no analytics, no crash reports, no tracking.** The app has none of the libraries for them, and sends
   nothing about you or your use of it to anyone.
-- **It only connects to your hosts**: the ones you add, and Pixeldrain, which is built in. It doesn't check for
-  updates of itself; you do that, on the [home page](https://materialdrain.senko.tools/).
+- **It only connects to your hosts and GitHub**: the hosts you add, Pixeldrain, which is built in, and GitHub, to look
+  for new versions of the app. You can turn the automatic check off.
 - **It can't read your files on its own.** It has no storage permission: it only sees the files you pick or share
   with it, and writes downloads to your Download folder.
 - **Your passwords and keys stay on the phone, encrypted**, and never go into Android's backups.
-- **Free and open source.** The APKs are built from the public code by GitHub, not on someone's computer.
+- **Free and open source**, under the
+  [GNU General Public License v3.0](https://github.com/fidesosu/Materialdrain/blob/main/LICENSE). The APKs are built
+  from the public code by GitHub, not on someone's computer.
+- **Not an official Pixeldrain app.** It's a fan project: the people behind Pixeldrain don't make or endorse it. The
+  Pixeldrain name and logo are theirs, and aren't covered by the app's license.
 
 ## Where the APK comes from
 
@@ -82,7 +86,7 @@ except notifications.
 | **Network state** (`ACCESS_NETWORK_STATE`) | Knowing when the phone is offline, and checking the hosts again when the network changes |
 | **Notifications** (`POST_NOTIFICATIONS`) | The progress of uploads and downloads, and when they finish or fail. Android asks you first |
 | **Foreground service** (`FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_DATA_SYNC`) | Transfers keep going with the app closed, with a notification for as long as they run |
-| **Install apps** (`REQUEST_INSTALL_PACKAGES`) | Opening an APK you downloaded with the app hands it to Android's installer, which won't open for the app without this. Android asks you once whether to allow it. The app never installs anything by itself |
+| **Install apps** (`REQUEST_INSTALL_PACKAGES`) | Opening an APK you downloaded with the app, or an update of the app itself, hands it to Android's installer, which won't open for the app without this. Android asks you once whether to allow it. The app never installs anything by itself |
 | **Biometrics** (`USE_BIOMETRIC`, `USE_FINGERPRINT`) | The optional app lock, with your fingerprint, face or screen lock. Added by Android's own biometric library |
 | **Keep awake** (`WAKE_LOCK`) | Keeping a video playing with the screen on. Added by the video player (Media3) |
 | `tools.senko.materialdrain.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` | Not a permission over anything of yours: the app's own, which Android's support library adds so that only the app can send messages to itself |
@@ -118,6 +122,7 @@ accounts or the list of your apps.
 | --- | --- |
 | **Pixeldrain** | When you use it. And, since it's built in, even if you don't: the host switcher checks whether each host answers, with one request to `pixeldrain.com` without signing in, when the app starts, when the network changes, and every few minutes while the app is open (the data saver can make it wait until you ask) |
 | **The hosts you add** | When you use them, and the same check |
+| **GitHub** | To look for a new version of the app: when it opens, at most every 6 hours (on by default), once a day in the background (off by default), and when you press **Check for updates**. All of it is in **Settings → About**. An update you choose to install is downloaded from there too. Your sign-ins are never sent to GitHub |
 | **A config's update URL** | Only for a host whose config has one, to look for a newer version of the config. See [Sharing and updates](../hosts/sharing-and-updates.md) |
 | **127.0.0.1** | The app's own small server on the phone, for SMB files to its image viewer and players. That traffic never leaves the phone |
 
