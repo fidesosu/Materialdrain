@@ -410,7 +410,8 @@ fun MaterialdrainScreen() {
             // Once the details have slid out: until then they still show the file, instead of "File details not
             // available" with its previews gone. Going back into the details before that cancels it
             delay(PAGE_TRANSITION_MS.toLong())
-            filesViewModel.clearFileInfoDisplay()
+            // A file opened just as this ends is on the screen already, before this is cancelled for it: it stays
+            if (navigator.screen != Screen.FileDetail) filesViewModel.clearFileInfoDisplay()
         }
     }
 
