@@ -176,6 +176,10 @@ class GlobalSearchTest {
         scrollTo("Notifications and vibration")
         tap("Notifications and vibration")
         tap("Notifications")
+        // Android 16 folds away the kinds which haven't been used yet
+        val unused = "Show unused categories"
+        find(By.text(java.util.regex.Pattern.compile("Transfer progress|$unused")), "kinds of notifications")
+        if (shows(By.text(unused))) tap(unused)
         for (kind in listOf("Transfer progress", "Completed transfers", "Failed transfers", "App updates")) {
             scrollTo(kind)
             waitText(kind)

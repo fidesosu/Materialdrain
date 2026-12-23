@@ -2,6 +2,7 @@ package tools.senko.materialdrain.screenshots
 
 import android.app.Application
 import android.app.KeyguardManager
+import android.view.accessibility.AccessibilityWindowInfo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
@@ -87,6 +88,7 @@ class AppDriver {
 
     /** Back to how a new install starts, for the next test: the tests share the app (and its settings). */
     fun reset() {
+        closeKeyboard()
         scenario?.close()
         scenario = null
         with(settings) {
@@ -101,6 +103,19 @@ class AppDriver {
             openedList = null
         }
         Screenshots.leaveDemoMode()
+    }
+
+    /**
+     * Closes the keyboard if a test ends with it open. Android 16 otherwise keeps the keyboard's own back handler for the
+     * app's next start, where it takes the first press of Back.
+     */
+    private fun closeKeyboard() {
+        fun open() = InstrumentationRegistry.getInstrumentation().uiAutomation.windows
+            .any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+        if (scenario == null || !open()) return
+        device.pressBack()
+        val deadline = System.currentTimeMillis() + 3_000
+        while (open() && System.currentTimeMillis() < deadline) Thread.sleep(100)
     }
 
     // ---- Steps ----
