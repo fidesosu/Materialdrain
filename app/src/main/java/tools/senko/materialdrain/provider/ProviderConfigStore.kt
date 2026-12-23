@@ -17,7 +17,9 @@ import kotlinx.serialization.json.jsonObject
 import tools.senko.materialdrain.auth.KeystoreCipher
 import tools.senko.materialdrain.provider.api.Credentials
 import tools.senko.materialdrain.provider.api.ProviderConfig
+import tools.senko.materialdrain.provider.api.ConfigUpdates
 import tools.senko.materialdrain.provider.api.ProviderConfigCodec
+import tools.senko.materialdrain.provider.api.SensitiveChange
 import tools.senko.materialdrain.provider.api.withMeta
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -110,6 +112,9 @@ class ProviderConfigStore(context: Context) {
 
     private val _activeProviderId = MutableStateFlow(prefs.getString(ACTIVE_ID_KEY, PIXELDRAIN_PROVIDER_ID) ?: PIXELDRAIN_PROVIDER_ID)
     val activeProviderId: StateFlow<String> = _activeProviderId.asStateFlow()
+
+    /** Whether hosts were ever stored here: not on a fresh install, nor on one restored from a backup without the hosts. */
+    val hasStoredHosts: Boolean get() = prefs.contains(CONFIGS_KEY)
 
     fun get(id: String): StoredProvider? = _providers.value.firstOrNull { it.id == id }
 
@@ -303,6 +308,44 @@ class ProviderConfigStore(context: Context) {
     private fun changed() {
         credentialCache.clear()
         _changes.update { it + 1 }
+    }
+
+    // --- Backups (see backup/BackupStore) ---
+
+    /**
+     * Adds the hosts of a backup, or brings the same ones back to how they were in it; hosts the backup doesn't have stay.
+     * A host is the same when it has the same id, or is the same config for the same server (the bundled Pixeldrain one has
+     * another id on every install). Sign-ins stay, except where the backup's config sends them to another server: that's
+     * deleted first, as in an update (see ProviderUpdater.applyPending).
+     *
+     * Returns the ids the hosts have here, by their ids in the backup.
+     */
+    fun restore(backup: List<StoredProvider>): Map<String, String> {
+        val hosts = _providers.value.toMutableList()
+        val backupIds = backup.map { it.id }.toSet()
+        val ids = LinkedHashMap<String, String>()
+        backup.forEach { restored ->
+            val index = hosts.indexOfFirst { it.id == restored.id }.takeIf { it >= 0 } ?: hosts.indexOfFirst {
+                it.id !in backupIds && it.id !in ids.values && it.config.meta?.id != null && it.config.meta?.id == restored.config.meta?.id &&
+                    ConfigUpdates.sensitiveChanges(it.config, restored.config).isEmpty()
+            }
+            if (index < 0) {
+                ids[restored.id] = restored.id
+                // Nothing of a host that had this id before may be sent to this one
+                clearCredentials(restored.id)
+                hosts += restored
+                return@forEach
+            }
+            val current = hosts[index]
+            ids[restored.id] = current.id
+            val elsewhere = ConfigUpdates.sensitiveChanges(current.config, restored.config).any {
+                it.kind == SensitiveChange.Kind.DESTINATION || it.kind == SensitiveChange.Kind.KIND || it.kind == SensitiveChange.Kind.AUTH
+            }
+            if (elsewhere) clearCredentials(current.id)
+            hosts[index] = restored.copy(id = current.id, previous = current.source.takeIf { it.text != restored.text } ?: current.previous)
+        }
+        persist(hosts)
+        return ids
     }
 
     // --- Credentials: each value encrypted in its own entry; never part of a config ---

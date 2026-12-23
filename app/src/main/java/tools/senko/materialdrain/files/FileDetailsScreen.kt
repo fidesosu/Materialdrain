@@ -1,47 +1,29 @@
 package tools.senko.materialdrain.files
 
+import tools.senko.materialdrain.util.copyToClipboard
+import tools.senko.materialdrain.ui.media.InlineFileCopy
+import androidx.compose.runtime.rememberUpdatedState
+import tools.senko.materialdrain.filesystem.OpenArchive
 import tools.senko.materialdrain.ui.media.MediaScrim
 import tools.senko.materialdrain.ui.theme.AppShapes
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
-import android.text.format.DateUtils
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import tools.senko.materialdrain.ui.icons.automirrored.filled.OpenInNew
 import tools.senko.materialdrain.ui.icons.filled.AutoDelete
 import tools.senko.materialdrain.ui.icons.filled.CalendarToday
 import tools.senko.materialdrain.ui.icons.filled.Category
-import tools.senko.materialdrain.ui.icons.filled.ContentCopy
 import tools.senko.materialdrain.ui.icons.filled.DataSaverOn
-import tools.senko.materialdrain.ui.icons.filled.DataUsage
-import tools.senko.materialdrain.ui.icons.filled.Delete
-import tools.senko.materialdrain.ui.icons.filled.Download
 import tools.senko.materialdrain.ui.icons.filled.Edit
 import tools.senko.materialdrain.ui.icons.filled.Fingerprint
 import tools.senko.materialdrain.ui.icons.filled.Folder
 import tools.senko.materialdrain.ui.icons.filled.ImageNotSupported
 import tools.senko.materialdrain.ui.icons.filled.Link
 import tools.senko.materialdrain.ui.icons.filled.Numbers
-import tools.senko.materialdrain.ui.icons.filled.Share
 import tools.senko.materialdrain.ui.icons.filled.Straighten
 import tools.senko.materialdrain.ui.icons.filled.Visibility
 import tools.senko.materialdrain.ui.icons.filled.WarningAmber
@@ -51,17 +33,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.FilterQuality
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import coil3.compose.AsyncImage
 import coil3.imageLoader
@@ -72,17 +50,15 @@ import tools.senko.materialdrain.provider.api.StorageNode
 import tools.senko.materialdrain.settings.LocalDataSaver
 import tools.senko.materialdrain.ui.LocalBlurredBackdrop
 import tools.senko.materialdrain.ui.LocalBottomInset
-import tools.senko.materialdrain.ui.LocalReduceMotion
-import tools.senko.materialdrain.ui.components.CodePreview
-import tools.senko.materialdrain.ui.components.CodePreviewLoading
-import tools.senko.materialdrain.ui.components.MarkdownPreview
-import tools.senko.materialdrain.ui.components.isMarkdown
+import tools.senko.materialdrain.text.CodePreview
+import tools.senko.materialdrain.text.CodePreviewLoading
+import tools.senko.materialdrain.text.MarkdownPreview
+import tools.senko.materialdrain.text.isMarkdown
 import tools.senko.materialdrain.ui.components.DotScrollbar
 import tools.senko.materialdrain.ui.components.ExpandableText
 import tools.senko.materialdrain.ui.components.FileIcon
-import tools.senko.materialdrain.ui.components.FadeText
 import tools.senko.materialdrain.ui.components.fileKindLabel
-import tools.senko.materialdrain.ui.media.AudioPlayerPreview
+import tools.senko.materialdrain.ui.media.SongDetailsPlayer
 import tools.senko.materialdrain.ui.media.BlurredBackdrop
 import tools.senko.materialdrain.ui.media.FullScreenContent
 import tools.senko.materialdrain.ui.media.FullScreenFile
@@ -96,80 +72,65 @@ import androidx.compose.ui.graphics.Shape
 import tools.senko.materialdrain.ui.media.imageRequest
 import tools.senko.materialdrain.util.formatApiDateTimeString
 import tools.senko.materialdrain.util.formatSize
-import tools.senko.materialdrain.util.parseDateTime
 import java.text.NumberFormat
 import tools.senko.materialdrain.ui.preview.PreviewTheme
 import tools.senko.materialdrain.ui.preview.ScreenPreviews
-import tools.senko.materialdrain.ui.preview.ThemePreviews
 import tools.senko.materialdrain.ui.preview.PreviewSamples
 import kotlinx.coroutines.flow.MutableStateFlow
-import androidx.compose.foundation.layout.Arrangement
-import tools.senko.materialdrain.provider.api.StorageRef
 import androidx.compose.ui.platform.LocalInspectionMode
 import tools.senko.materialdrain.ui.preview.LongScreenPreviews
 import androidx.compose.ui.res.stringResource
 import tools.senko.materialdrain.R
-import android.content.res.Resources
 import coil3.request.crossfade
-
-/** The corners of the cards on this page, the same as the app's other floating cards. */
-private val DetailCardShape = AppShapes.Card
-
-/** What a file's details do, handed to [FileInfoDetailsCard]: FileInfoViewModel's in the app, nothing in a preview. */
-class FileDetailsActions(
-    val loadPreview: () -> Unit = {},
-    val loadPdfPreview: () -> Unit = {},
-    /** Loads a text that's too big for the preview anyway (see FileInfoViewModel.loadWholeText) */
-    val loadWholeText: () -> Unit = {},
-    val openArchiveFolder: (inside: String) -> Unit = {},
-    val downloadArchiveEntry: (StorageNode) -> Unit = {},
-    val download: () -> Unit = {},
-    val cancelDownload: () -> Unit = {},
-    val delete: () -> Unit = {},
-    /** Shares the file itself with another app, for a host whose files have no link (see DownloadManager.shareFile) */
-    val shareFile: (() -> Unit)? = null,
-    /**
-     * Goes to the file beside this one of the same kind (see FileGroup) from the fullscreen view, false when there's
-     * none; null for no swiping there
-     */
-    val openNeighbour: ((toNext: Boolean) -> Boolean)? = null
-)
+import tools.senko.materialdrain.archive.archiveRefOf
+import tools.senko.materialdrain.archive.isInArchive
+import tools.senko.materialdrain.download.DownloadStatus
+import tools.senko.materialdrain.download.DownloadsState
+import tools.senko.materialdrain.download.FileDownloadState
+import tools.senko.materialdrain.download.OpenableDownload
+import tools.senko.materialdrain.download.openDownloadedFile
+import tools.senko.materialdrain.text.isTextFile
+import tools.senko.materialdrain.text.languageFor
 
 @Composable
 @androidx.media3.common.util.UnstableApi
-fun FileInfoDetailsCard(
+fun FileDetailsScreen(
     fileInfo: StorageNode,
-    fileInfoViewModel: FileInfoViewModel,
+    filesViewModel: FilesViewModel,
     context: Context,
     snackbarHostState: SnackbarHostState,
     /** Look and feel, Swipe between files: also in the fullscreen preview */
-    swipeBetweenFiles: Boolean = false
+    swipeBetweenFiles: Boolean = false,
+    /** Opens an archive as a folder, in the tab the details were opened from; null where there's no such tab */
+    onBrowseArchive: ((OpenArchive) -> Unit)? = null
 ) {
-    val uiState by fileInfoViewModel.uiState.collectAsState()
-    val confirmDownload by fileInfoViewModel.confirmDownloadTap.collectAsState()
-    FileInfoDetailsCard(
+    val uiState by filesViewModel.uiState.collectAsState()
+    val confirmDownload by filesViewModel.confirmDownloadTap.collectAsState()
+    val openArchive by rememberUpdatedState(onBrowseArchive)
+    FileDetailsScreen(
         fileInfo = fileInfo,
         uiState = uiState,
-        thumbnailUrl = fileInfoViewModel.thumbnailFor(fileInfo),
-        rawFileUrl = fileInfoViewModel.rawUrlFor(fileInfo).orEmpty(),
-        shareUrl = fileInfoViewModel.shareUrlFor(fileInfo),
-        showsArchive = fileInfoViewModel.showsArchive(fileInfo),
-        canDelete = fileInfoViewModel.canDeleteFiles(),
-        downloads = fileInfoViewModel.downloads,
+        thumbnailUrl = filesViewModel.previewThumbnailFor(fileInfo),
+        rawFileUrl = filesViewModel.rawUrlFor(fileInfo).orEmpty(),
+        shareUrl = filesViewModel.shareUrlFor(fileInfo),
+        canDelete = filesViewModel.canDelete(fileInfo),
+        downloads = filesViewModel.downloads,
         confirmDownload = confirmDownload,
-        songQueue = remember(fileInfoViewModel, fileInfo) { fileInfoViewModel.songQueueFor(fileInfo) },
-        actions = remember(fileInfoViewModel, fileInfo, swipeBetweenFiles) {
+        songQueue = remember(filesViewModel, fileInfo, uiState.archiveMedia) { filesViewModel.songQueueFor(fileInfo) },
+        actions = remember(filesViewModel, fileInfo, swipeBetweenFiles, onBrowseArchive != null) {
             FileDetailsActions(
-                loadPreview = fileInfoViewModel::loadPreview,
-                loadPdfPreview = fileInfoViewModel::loadPdfPreview,
-                loadWholeText = fileInfoViewModel::loadWholeText,
-                openArchiveFolder = fileInfoViewModel::openArchiveFolder,
-                downloadArchiveEntry = fileInfoViewModel::downloadArchiveEntry,
-                download = { fileInfoViewModel.initiateDownloadFile(fileInfo) },
-                cancelDownload = { fileInfoViewModel.cancelDownload(fileInfo) },
-                delete = { fileInfoViewModel.initiateDeleteFile(fileInfo) },
-                shareFile = { fileInfoViewModel.shareFile(fileInfo) },
-                openNeighbour = if (swipeBetweenFiles) { toNext -> fileInfoViewModel.openNeighbour(toNext, withinGroup = true) } else null
+                loadPreview = filesViewModel::loadPreview,
+                loadCopy = filesViewModel::loadCopy,
+                loadWholeText = filesViewModel::loadWholeText,
+                browseArchive = if (onBrowseArchive == null) null else {
+                    filesViewModel.archiveRefOf(fileInfo)?.let { ref -> { openArchive?.invoke(OpenArchive(ref, fileInfo.name)) } }
+                },
+                retryArchive = filesViewModel::retryArchive,
+                download = { filesViewModel.initiateDownloadFile(fileInfo) },
+                cancelDownload = { filesViewModel.cancelDownload(fileInfo) },
+                delete = { filesViewModel.initiateDeleteFile(fileInfo) },
+                shareFile = { filesViewModel.shareFile(fileInfo) },
+                openNeighbour = if (swipeBetweenFiles) { toNext -> filesViewModel.openNeighbour(toNext, withinGroup = true) } else null
             )
         },
         context = context,
@@ -183,20 +144,19 @@ fun FileInfoDetailsCard(
  */
 @Composable
 @androidx.media3.common.util.UnstableApi
-fun FileInfoDetailsCard(
+fun FileDetailsScreen(
     fileInfo: StorageNode,
-    uiState: FileInfoUiState,
+    uiState: FilesUiState,
     thumbnailUrl: String?,
     rawFileUrl: String,
     shareUrl: String?,
-    showsArchive: Boolean,
     canDelete: Boolean,
     downloads: StateFlow<DownloadsState>,
     confirmDownload: Boolean,
     actions: FileDetailsActions,
     context: Context,
     snackbarHostState: SnackbarHostState,
-    /** A song's list, which the background player goes on with after it (see AudioPlayerPreview) */
+    /** A song's list, which the background player goes on with after it (see SongDetailsPlayer) */
     songQueue: SongQueue? = null
 ) {
     // The app's texts, for those its callbacks show
@@ -204,7 +164,6 @@ fun FileInfoDetailsCard(
     val localContext = LocalContext.current
     val inPreview = LocalInspectionMode.current
     val coroutineScope = rememberCoroutineScope()
-    val clipboardManager = localContext.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
 
     // Whether the file is open fullscreen (a picture, a video, a text or a PDF). It shows the file the page shows, which a
     // swipe there changes
@@ -224,9 +183,18 @@ fun FileInfoDetailsCard(
 
     val previewType = fileInfo.previewMimeType()
 
+    // A picture, song or video inside an archive, until it's read out of it: there's nothing to show it from before
+    val archiveMedia = uiState.archiveMedia?.takeIf { it !is FileCopyState.Ready }
+    val mediaName = when {
+        previewType?.startsWith("audio/") == true -> stringResource(R.string.files_held_song)
+        previewType?.startsWith("video/") == true -> stringResource(R.string.files_held_video)
+        else -> stringResource(R.string.files_held_picture)
+    }
+    val isMedia = listOf("image/", "audio/", "video/").any { previewType?.startsWith(it) == true }
+
     /** Copies [text] and says so, naming [what] was copied. */
     fun copy(what: String, text: String) {
-        clipboardManager.setPrimaryClip(ClipData.newPlainText(what, text))
+        copyToClipboard(localContext, what, text)
         coroutineScope.launch { snackbarHostState.showSnackbar(res.getString(R.string.files_what_copied, what)) }
     }
 
@@ -239,6 +207,8 @@ fun FileInfoDetailsCard(
             languageFor(fileInfo.name, wholeText?.lineSequence()?.firstOrNull())
         }
         val content = when {
+            archiveMedia != null -> FullScreenContent.Copying(mediaName, archiveMedia)
+            uiState.previewHeld && isMedia && fileInfo.isInArchive -> FullScreenContent.Held(mediaName)
             previewType?.startsWith("image/") == true || previewType?.startsWith("video/") == true -> FullScreenContent.Media
             previewType?.startsWith("audio/") == true -> FullScreenContent.Song(songQueue, songApiKey)
             uiState.previewHeld && (textFile || isPdf(fileInfo.name, previewType)) ->
@@ -258,7 +228,7 @@ fun FileInfoDetailsCard(
             onDismissRequest = { fullScreenOpen = false },
             onSwipe = actions.openNeighbour,
             onLoad = {
-                if (uiState.previewHeld) actions.loadPreview() else actions.loadPdfPreview()
+                if (uiState.previewHeld) actions.loadPreview() else actions.loadCopy()
             },
             onLoadAnyway = actions.loadWholeText
         )
@@ -276,19 +246,19 @@ fun FileInfoDetailsCard(
             val previewApiKey = uiState.apiKey.takeIf { isFilesystemFile && it.isNotBlank() }
             // A picture, video, song, PDF or text preview starts just under the top bar, with a little room; anything else
             // keeps more. Held back by the data saver, a preview keeps its frame in the same place (see HeldPreview)
-            val mediaPreviewFirst = showPreviews && uiState.archive == null &&
+            val mediaPreviewFirst = showPreviews &&
                 (previewType?.startsWith("image/") == true || previewType?.startsWith("video/") == true || previewType?.startsWith("audio/") == true ||
                     isPdf(fileInfo.name, previewType) || isTextFile(fileInfo.name, previewType))
             if (!mediaPreviewFirst) Spacer(Modifier.height(16.dp))
             val mediaPadding = PaddingValues(top = 8.dp, bottom = 8.dp)
             if (showPreviews && uiState.previewHeld) {
                 // The data saver holds it back: its frame, to load it, for a file that has something to preview
-                if (previewType?.startsWith("audio/") == true) {
+                if (previewType?.startsWith("audio/") == true && !fileInfo.isInArchive) {
                     // A song only streams once it's played anyway: the player as always. Its cover is its thumbnail (read
                     // out of the song, see MediaCovers), which the file list has loaded already when the data saver lets
                     // thumbnails show, so it costs nothing; otherwise it waits to be tapped
                     val cover = actualThumbnailUrl?.takeIf { LocalDataSaver.current.showsThumbnail(it) }
-                    AudioPlayerPreview(
+                    SongDetailsPlayer(
                         audioUri = rawFileApiUrl.toUri(),
                         apiKey = previewApiKey,
                         title = fileInfo.name,
@@ -301,25 +271,16 @@ fun FileInfoDetailsCard(
                         queue = songQueue
                     )
                 } else {
-                    // Only an archive the host can look inside has its contents to load
-                    val withArchive = showsArchive
-                    val canPreview = withArchive || isTextFile(fileInfo.name, previewType) || isPdf(fileInfo.name, previewType) ||
+                    val canPreview = (isMedia && fileInfo.isInArchive) || isTextFile(fileInfo.name, previewType) || isPdf(fileInfo.name, previewType) ||
                         actualThumbnailUrl != null || listOf("image/", "video/").any { previewType?.startsWith(it) == true }
                     if (canPreview) {
-                        HeldPreview(fileInfo, previewType, withArchive, actualThumbnailUrl, previewApiKey, mediaPadding, onLoad = actions.loadPreview)
+                        HeldPreview(fileInfo, previewType, actualThumbnailUrl, previewApiKey, mediaPadding, onLoad = actions.loadPreview)
                     }
                 }
             } else if (showPreviews) {
                 val pdfPreview = uiState.pdfPreview
-                // An archive shows its contents where a preview would be
-                if (uiState.archive != null) {
-                    uiState.archive?.let { archive ->
-                        ArchiveContents(
-                            archive = archive,
-                            onOpenFolder = actions.openArchiveFolder,
-                            onDownload = actions.downloadArchiveEntry
-                        )
-                    }
+                if (archiveMedia != null) {
+                    InlineFileCopy(archiveMedia, mediaName, previewType, outerPadding = mediaPadding, onLoad = actions.loadCopy)
                 } else if (previewType?.startsWith("image/") == true) {
                     InlineImagePreview(
                         imageSource = rawFileApiUrl,
@@ -340,7 +301,7 @@ fun FileInfoDetailsCard(
                         onFullScreenClick = { fullScreenOpen = true }
                     )
                 } else if (previewType?.startsWith("audio/") == true) {
-                    AudioPlayerPreview(
+                    SongDetailsPlayer(
                         audioUri = rawFileApiUrl.toUri(),
                         apiKey = previewApiKey,
                         title = fileInfo.name,
@@ -355,7 +316,7 @@ fun FileInfoDetailsCard(
                     InlinePdfPreview(
                         pdfPreview,
                         outerPadding = mediaPadding,
-                        onLoad = actions.loadPdfPreview,
+                        onLoad = actions.loadCopy,
                         onFullScreen = { fullScreenOpen = true }
                     )
                 } else if (uiState.isLoadingTextPreview) {
@@ -435,7 +396,12 @@ fun FileInfoDetailsCard(
                 AvailabilityBanner(message)
             }
 
-            Spacer(Modifier.height(12.dp))
+            actions.browseArchive?.let { browse ->
+                Spacer(Modifier.height(12.dp))
+                BrowseButton(uiState.archive, onBrowse = browse, onRetry = actions.retryArchive)
+            }
+
+            Spacer(Modifier.height(if (actions.browseArchive != null) 8.dp else 12.dp))
             WithDownload(downloads, fileInfo.key) { download ->
             ActionRow(
                 download = download,
@@ -558,12 +524,12 @@ fun FileInfoDetailsCard(
 @Composable
 private fun FileHeader(file: StorageNode) {
     val summary = listOfNotNull(
-        fileKindLabel(file.name, file.isDirectory),
+        fileKindLabel(file.name, file.isDirectory, file.size),
         file.size?.let { formatSize(it) },
         file.createdAt?.let { relativeTime(it) }?.let { stringResource(R.string.files_uploaded_when, it) }
     ).joinToString(" · ")
     Row(verticalAlignment = Alignment.CenterVertically) {
-        FileIcon(name = file.name, isDirectory = file.isDirectory, thumbnailUrl = null, size = 44.dp)
+        FileIcon(name = file.name, isDirectory = file.isDirectory, thumbnailUrl = null, size = 44.dp, fileSize = file.size)
         Spacer(Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             ExpandableText(file.name, style = MaterialTheme.typography.titleMedium, collapsedLines = 2)
@@ -571,9 +537,6 @@ private fun FileHeader(file: StorageNode) {
         }
     }
 }
-
-/** How tall a held archive preview is: as tall as the archive's contents start out. */
-private val HeldPreviewHeight = 200.dp
 
 /**
  * A preview the data saver holds back (see DataSaver): the frame the preview would have, the same size and shape, saying
@@ -586,7 +549,6 @@ private val HeldPreviewHeight = 200.dp
 private fun HeldPreview(
     file: StorageNode,
     previewType: String?,
-    withArchive: Boolean,
     thumbnailUrl: String?,
     apiKey: String?,
     mediaPadding: PaddingValues,
@@ -600,7 +562,6 @@ private fun HeldPreview(
     // What it would show, what that loads, and the preview's own frame: its size, shape and colour
     class Held(val what: String, val cost: String?, val frame: Modifier, val shape: Shape, val color: Color)
     val held = when {
-        withArchive -> Held(stringResource(R.string.files_held_contents), null, Modifier.height(HeldPreviewHeight), AppShapes.Medium, scheme.surfaceContainerHighest)
         isPdf(file.name, previewType) -> Held(
             stringResource(R.string.files_held_pdf),
             size?.let { if (it > MAX_PDF_PREVIEW_BYTES) stringResource(R.string.files_held_too_big) else stringResource(R.string.files_held_about, formatSize(it)) },
@@ -619,7 +580,10 @@ private fun HeldPreview(
         previewType?.startsWith("image/") == true ->
             Held(stringResource(R.string.files_held_picture), size?.let { stringResource(R.string.files_held_about, formatSize(it)) }, Modifier.aspectRatio(16f / 9f).padding(mediaPadding), media, scheme.surfaceContainerHigh)
         previewType?.startsWith("video/") == true ->
-            Held(stringResource(R.string.files_held_video), stringResource(R.string.files_held_streams), Modifier.aspectRatio(16f / 9f).padding(mediaPadding), media, scheme.surfaceContainerHigh)
+            // Inside an archive it's read out of it first, all of it
+            Held(stringResource(R.string.files_held_video), if (file.isInArchive) size?.let { stringResource(R.string.files_held_about, formatSize(it)) } else stringResource(R.string.files_held_streams), Modifier.aspectRatio(16f / 9f).padding(mediaPadding), media, scheme.surfaceContainerHigh)
+        previewType?.startsWith("audio/") == true ->
+            Held(stringResource(R.string.files_held_song), size?.let { stringResource(R.string.files_held_about, formatSize(it)) }, Modifier.aspectRatio(16f / 9f).padding(mediaPadding), media, scheme.surfaceContainerHigh)
         else -> Held(stringResource(R.string.files_held_thumbnail), null, Modifier.aspectRatio(16f / 9f).padding(vertical = 8.dp), AppShapes.Medium, scheme.surfaceContainerHigh)
     }
     Box(
@@ -669,359 +633,6 @@ private fun AvailabilityBanner(message: String) {
     }
 }
 
-// ---- Actions ----
-
-/** How long the Download button waits for the second tap that starts the download. */
-private const val CONFIRM_WINDOW_MS = 3_000L
-
-private val ActionHeight = 48.dp
-private val ActionShape = AppShapes.Large
-
-/**
- * The download of [key], read in a scope of its own: its progress ticks then redraw only [content], not the whole page
- * (with its preview) around it.
- */
-@Composable
-private fun WithDownload(downloads: StateFlow<DownloadsState>, key: String, content: @Composable (FileDownloadState?) -> Unit) {
-    val state by downloads.collectAsState()
-    content(state.active[key])
-}
-
-/**
- * The file's actions in one row: the download button, which takes the room there is, then Share and Delete as buttons
- * of their own icon.
- *
- * The download button goes through the download (see [DownloadButton]): with [confirmDownload], tapped once it asks to be
- * tapped again (a slip of the finger doesn't start a download of what may be gigabytes), while it runs it shows the
- * progress and stops the download when tapped, and once the file is saved it opens it.
- */
-@Composable
-private fun ActionRow(
-    download: FileDownloadState?,
-    confirmDownload: Boolean,
-    canDownload: Boolean,
-    shareUrl: String?,
-    canDelete: Boolean,
-    onDownload: () -> Unit,
-    onCancel: () -> Unit,
-    onOpen: (Uri) -> Unit,
-    onShare: (String) -> Unit,
-    onDelete: () -> Unit,
-    onShareFile: (() -> Unit)? = null
-) {
-    var armed by remember { mutableStateOf(false) }
-    LaunchedEffect(armed) {
-        if (armed) {
-            kotlinx.coroutines.delay(CONFIRM_WINDOW_MS)
-            armed = false
-        }
-    }
-    val running = download != null && (download.status == DownloadStatus.PENDING || download.status == DownloadStatus.DOWNLOADING)
-    val saved = download?.takeIf { it.status == DownloadStatus.COMPLETED }?.targetUri
-    LaunchedEffect(running) { if (running) armed = false }
-
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        DownloadButton(
-            download = download,
-            running = running,
-            saved = saved,
-            armed = armed,
-            enabled = canDownload || running || saved != null,
-            onClick = when {
-                running -> onCancel
-                saved != null -> { { onOpen(saved) } }
-                armed || !confirmDownload -> { { armed = false; onDownload() } }
-                else -> { { armed = true } }
-            },
-            modifier = Modifier.weight(1f)
-        )
-        if (shareUrl != null) {
-            IconAction(Icons.Filled.Share, stringResource(R.string.files_share_the_link), onClick = { onShare(shareUrl) })
-        } else if (onShareFile != null) {
-            // No link to share: the file itself
-            IconAction(Icons.Filled.Share, stringResource(R.string.files_share_the_file), onClick = onShareFile)
-        }
-        if (canDelete) IconAction(Icons.Filled.Delete, stringResource(R.string.browser_delete), onClick = onDelete, destructive = true)
-    }
-}
-
-/** What the download button shows, each with its own label and icon (see [DownloadButton]). */
-private enum class DownloadButtonState { IDLE, FAILED, ARMED, RUNNING, SAVED }
-
-/**
- * The download button of [ActionRow]. Its colour fades between states, and its label and icon slide from one state to the
- * next; asked for the second tap, a bar along its bottom runs down the time left for it. A label that doesn't fit the
- * room the row leaves gets a smaller font rather than being cut off.
- */
-@Composable
-private fun DownloadButton(
-    download: FileDownloadState?,
-    running: Boolean,
-    saved: Uri?,
-    armed: Boolean,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val colors = MaterialTheme.colorScheme
-    val state = when {
-        running -> DownloadButtonState.RUNNING
-        saved != null -> DownloadButtonState.SAVED
-        armed -> DownloadButtonState.ARMED
-        download?.status == DownloadStatus.FAILED -> DownloadButtonState.FAILED
-        else -> DownloadButtonState.IDLE
-    }
-    // Asking for the second tap, it stands out in the stronger colour
-    val container by animateColorAsState(if (armed) colors.primary else colors.primaryContainer, label = "downloadButtonColor")
-    val content by animateColorAsState(if (armed) colors.onPrimary else colors.onPrimaryContainer, label = "downloadButtonContent")
-    // The time left for the second tap, from full to empty
-    val countdown = remember { Animatable(0f) }
-    LaunchedEffect(armed) {
-        if (armed) {
-            countdown.snapTo(1f)
-            countdown.animateTo(0f, tween(CONFIRM_WINDOW_MS.toInt(), easing = LinearEasing))
-        } else {
-            countdown.snapTo(0f)
-        }
-    }
-    val reduceMotion = LocalReduceMotion.current
-
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = ActionShape,
-        color = container,
-        contentColor = content,
-        modifier = modifier.height(ActionHeight)
-    ) {
-        Box {
-            AnimatedContent(
-                targetState = state,
-                transitionSpec = {
-                    if (reduceMotion) {
-                        fadeIn(tween(100)) togetherWith fadeOut(tween(100))
-                    } else {
-                        (slideInVertically(tween(220)) { it / 2 } + fadeIn(tween(220))) togetherWith
-                            (slideOutVertically(tween(180)) { -it / 2 } + fadeOut(tween(140)))
-                    }
-                },
-                contentAlignment = Alignment.Center,
-                label = "downloadButtonState",
-                modifier = Modifier.fillMaxSize()
-            ) { shown ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 12.dp)
-                        .graphicsLayer { alpha = if (enabled) 1f else 0.38f }
-                ) {
-                    Box(modifier = Modifier.size(20.dp), contentAlignment = Alignment.Center) {
-                        when (shown) {
-                            DownloadButtonState.RUNNING -> {
-                                val progress = download?.progressFraction ?: 0f
-                                if (progress > 0f) {
-                                    CircularProgressIndicator(progress = { progress }, modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
-                                } else {
-                                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp, color = LocalContentColor.current)
-                                }
-                            }
-                            DownloadButtonState.SAVED -> Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(20.dp))
-                            else -> Icon(Icons.Filled.Download, contentDescription = null, modifier = Modifier.size(20.dp))
-                        }
-                    }
-                    Spacer(Modifier.width(8.dp))
-                    val label = when (shown) {
-                        DownloadButtonState.RUNNING -> {
-                            val percent = download?.progressFraction?.takeIf { it > 0f }?.let { " · ${(it * 100).toInt()}%" }.orEmpty()
-                            stringResource(R.string.files_cancel, percent)
-                        }
-                        DownloadButtonState.SAVED -> stringResource(R.string.browser_open)
-                        DownloadButtonState.ARMED -> stringResource(R.string.files_tap_again)
-                        DownloadButtonState.FAILED -> stringResource(R.string.files_retry_download)
-                        DownloadButtonState.IDLE -> stringResource(R.string.browser_download)
-                    }
-                    val style = MaterialTheme.typography.labelLarge
-                    BasicText(
-                        text = label,
-                        style = style.copy(color = LocalContentColor.current),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = style.fontSize, stepSize = 0.5.sp)
-                    )
-                }
-            }
-            // The countdown of the second tap, along the bottom edge
-            if (countdown.value > 0f) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .fillMaxWidth(countdown.value)
-                        .height(3.dp)
-                        .background(LocalContentColor.current.copy(alpha = 0.45f))
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun IconAction(icon: ImageVector, description: String, onClick: () -> Unit, destructive: Boolean = false) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        onClick = onClick,
-        shape = ActionShape,
-        color = if (destructive) colors.errorContainer.copy(alpha = 0.6f) else colors.surfaceContainerHigh,
-        contentColor = if (destructive) colors.onErrorContainer else colors.onSurface,
-        modifier = Modifier.size(ActionHeight)
-    ) {
-        Box(contentAlignment = Alignment.Center) { Icon(icon, contentDescription = description, modifier = Modifier.size(20.dp)) }
-    }
-}
-
-// ---- Stats ----
-
-/** Pixeldrain's counts of the file: views, downloads and the bandwidth it used. */
-@Composable
-private fun StatsRow(rich: PixeldrainRichDetails) {
-    val numbers = NumberFormat.getIntegerInstance()
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-        rich.views?.let { StatTile(Icons.Filled.Visibility, numbers.format(it), stringResource(R.string.files_views)) }
-        rich.downloads?.let { StatTile(Icons.Filled.Download, numbers.format(it), stringResource(R.string.files_downloads)) }
-        rich.bandwidthUsed?.let { StatTile(Icons.Filled.DataUsage, formatSize(it), stringResource(R.string.files_bandwidth)) }
-    }
-}
-
-@Composable
-private fun RowScope.StatTile(icon: ImageVector, value: String, label: String) {
-    Column(
-        modifier = Modifier
-            .weight(1f)
-            .clip(DetailCardShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-    ) {
-        Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.height(6.dp))
-        FadeText(value, style = MaterialTheme.typography.titleLarge)
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-// ---- Details ----
-
-@Composable
-private fun DetailsCard(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(DetailCardShape)
-            .background(MaterialTheme.colorScheme.surfaceContainerLow)
-            .padding(vertical = 8.dp)
-    ) {
-        Text(
-            title,
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)
-        )
-        content()
-    }
-}
-
-@Composable
-private fun RowDivider() {
-    HorizontalDivider(
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-        // Under the text, not the icons, like the lists in the system settings
-        modifier = Modifier.padding(start = 56.dp, end = 16.dp)
-    )
-}
-
-/**
- * One detail: its icon, its name over its value (selectable), an optional line under the value, and buttons to copy or
- * open it. The value shows [collapsedLines] lines at most, and all of it when tapped (see [ExpandableText]).
- *
- * Everything is placed from the top, where a one-line row centred it: a value unfolding only grows the row downwards,
- * its name and value and the icons staying where they are, as far down as centring put them when the value was one line.
- */
-@Composable
-private fun DetailRow(
-    icon: ImageVector,
-    label: String,
-    value: String,
-    supporting: String? = null,
-    monospace: Boolean = false,
-    collapsedLines: Int = 3,
-    cutInMiddle: Boolean = true,
-    onCopy: (() -> Unit)? = null,
-    onOpen: (() -> Unit)? = null
-) {
-    val hasButtons = onCopy != null || onOpen != null
-    Row(
-        verticalAlignment = Alignment.Top,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
-    ) {
-        Icon(
-            icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            // Where centring put it beside a one-line value (and line under it)
-            modifier = Modifier.padding(top = if (hasButtons) 12.dp else if (supporting != null) 16.dp else 8.dp).size(24.dp)
-        )
-        Spacer(Modifier.width(16.dp))
-        Column(modifier = Modifier.weight(1f).padding(top = if (hasButtons) 4.dp else 0.dp, end = 8.dp)) {
-            Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            ExpandableText(
-                value,
-                style = MaterialTheme.typography.bodyLarge,
-                fontFamily = if (monospace) FontFamily.Monospace else null,
-                collapsedLines = collapsedLines,
-                cutInMiddle = cutInMiddle
-            )
-            supporting?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        onOpen?.let {
-            IconButton(onClick = it) { Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = stringResource(R.string.files_open, label), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-        }
-        if (onCopy != null) {
-            IconButton(onClick = onCopy) { Icon(Icons.Filled.ContentCopy, contentDescription = stringResource(R.string.files_copy, label), tint = MaterialTheme.colorScheme.onSurfaceVariant) }
-        } else if (onOpen == null) {
-            Spacer(Modifier.width(12.dp))
-        }
-    }
-}
-
-/** "3 days ago" for a date as the hosts write it; null when it can't be read. */
-private fun relativeTime(date: String): String? = parseDateTime(date)?.let {
-    DateUtils.getRelativeTimeSpanString(it.toEpochMilli(), System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS).toString()
-}
-
-/** The folder a path-based file is in, e.g. "/Photos/2024"; null for files with an id, or at the top. */
-private fun folderOf(file: StorageNode): String? {
-    if (file.ref.id != null && file.ref.path.isBlank()) return null
-    val path = file.ref.path.trim('/')
-    if (!path.contains('/')) return null
-    return "/" + path.substringBeforeLast('/')
-}
-
-/** When Pixeldrain deletes the file by itself, e.g. "after 10 downloads"; null when it doesn't. */
-private fun autoDeleteText(rich: PixeldrainRichDetails, res: Resources): String? {
-    val date = rich.deleteAfterDate?.takeIf { it.isNotBlank() && !it.startsWith("0001") }?.let { formatApiDateTimeString(it) }
-    val downloads = rich.deleteAfterDownloads?.takeIf { it > 0 }
-    return when {
-        date != null && downloads != null -> res.getQuantityString(R.plurals.files_deletes_on_or_after, downloads, date, downloads)
-        date != null -> res.getString(R.string.files_deletes_on, date)
-        downloads != null -> res.getQuantityString(R.plurals.files_deletes_after, downloads, downloads)
-        else -> null
-    }
-}
-
 // ---- Previews ----
 
 /** The details of [file] with [uiState], in the previews' theme. */
@@ -1029,11 +640,11 @@ private fun autoDeleteText(rich: PixeldrainRichDetails, res: Resources): String?
 @Composable
 private fun FileDetailsPreview(
     file: StorageNode,
-    uiState: FileInfoUiState = FileInfoUiState(),
+    uiState: FilesUiState = FilesUiState(),
     downloads: DownloadsState = DownloadsState(),
-    showsArchive: Boolean = false
+    browsable: Boolean = false
 ) {
-    PreviewTheme { SampleFileDetails(file, uiState, downloads, showsArchive) }
+    PreviewTheme { SampleFileDetails(file, uiState, downloads, browsable) }
 }
 
 /**
@@ -1044,21 +655,20 @@ private fun FileDetailsPreview(
 @Composable
 internal fun SampleFileDetails(
     file: StorageNode,
-    uiState: FileInfoUiState = FileInfoUiState(),
+    uiState: FilesUiState = FilesUiState(),
     downloads: DownloadsState = DownloadsState(),
-    showsArchive: Boolean = false
+    browsable: Boolean = false
 ) {
-    FileInfoDetailsCard(
+    FileDetailsScreen(
         fileInfo = file,
         uiState = uiState.copy(fileInfo = file),
         thumbnailUrl = null,
         rawFileUrl = "https://example.com/${file.name}",
         shareUrl = "https://pixeldrain.com/u/${file.ref.id}",
-        showsArchive = showsArchive,
         canDelete = true,
         downloads = remember(downloads) { MutableStateFlow(downloads) },
         confirmDownload = true,
-        actions = FileDetailsActions(),
+        actions = FileDetailsActions(browseArchive = if (browsable) ({}) else null),
         context = LocalContext.current,
         snackbarHostState = remember { SnackbarHostState() }
     )
@@ -1076,7 +686,7 @@ private fun FileDetailsPicturePreview() = FileDetailsPreview(PreviewSamples.pixe
 @Composable
 private fun FileDetailsTextPreview() = FileDetailsPreview(
     PreviewSamples.text,
-    FileInfoUiState(textPreviewContent = PreviewSamples.CODE, textPreviewFullContent = PreviewSamples.CODE)
+    FilesUiState(textPreviewContent = PreviewSamples.CODE, textPreviewFullContent = PreviewSamples.CODE)
 )
 
 /** A PDF, with the previews' made-up pages (see PdfPreview.kt). */
@@ -1085,7 +695,7 @@ private fun FileDetailsTextPreview() = FileDetailsPreview(
 @Composable
 private fun FileDetailsPdfPreview() = FileDetailsPreview(
     PreviewSamples.pdf,
-    FileInfoUiState(pdfPreview = PdfPreviewState.Ready(java.io.File("sample.pdf")))
+    FilesUiState(pdfPreview = FileCopyState.Ready(java.io.File("sample.pdf")))
 )
 
 /** A song: its player, which streams only once it's played. */
@@ -1094,28 +704,21 @@ private fun FileDetailsPdfPreview() = FileDetailsPreview(
 @Composable
 private fun FileDetailsSongPreview() = FileDetailsPreview(PreviewSamples.song)
 
-/** An archive, what's inside it listed where a preview would be. */
+/** An archive: its Browse button, with what's inside. */
 @androidx.media3.common.util.UnstableApi
 @ScreenPreviews
 @Composable
 private fun FileDetailsArchivePreview() = FileDetailsPreview(
     PreviewSamples.archive,
-    FileInfoUiState(
-        archive = ArchiveView(
-            archive = PreviewSamples.archive.ref,
-            inside = "",
-            entries = PreviewSamples.files.take(6).map { it.copy(ref = StorageRef(path = it.name)) },
-            error = null
-        )
-    ),
-    showsArchive = true
+    FilesUiState(archive = ArchiveSummary(PreviewSamples.archive.ref, fileCount = 214, unpackedBytes = 1_288_490_188)),
+    browsable = true
 )
 
 /** The data saver holds the preview back: its frame, to tap. */
 @androidx.media3.common.util.UnstableApi
 @ScreenPreviews
 @Composable
-private fun FileDetailsHeldPreview() = FileDetailsPreview(PreviewSamples.video, FileInfoUiState(previewHeld = true))
+private fun FileDetailsHeldPreview() = FileDetailsPreview(PreviewSamples.video, FilesUiState(previewHeld = true))
 
 /** Downloading: the download button shows how far along it is. */
 @androidx.media3.common.util.UnstableApi
@@ -1140,29 +743,4 @@ private fun FileDetailsDownloadingPreview() {
             )
         )
     )
-}
-
-/** The action row in each of its download button's looks: ready, asking for a second tap, saved, failed. */
-@ThemePreviews
-@Composable
-private fun ActionRowPreview() {
-    PreviewTheme(padding = 16.dp) {
-        val file = PreviewSamples.image
-        fun download(status: DownloadStatus) = FileDownloadState(
-            fileId = file.key, fileName = file.name, totalBytes = file.size, status = status,
-            targetUri = if (status == DownloadStatus.COMPLETED) Uri.EMPTY else null
-        )
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            listOf(null, null, download(DownloadStatus.COMPLETED), download(DownloadStatus.FAILED)).forEachIndexed { index, download ->
-                DownloadButton(
-                    download = download,
-                    running = false,
-                    saved = download?.targetUri,
-                    armed = index == 1,
-                    enabled = true,
-                    onClick = {}
-                )
-            }
-        }
-    }
 }

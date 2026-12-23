@@ -106,37 +106,33 @@ fun fileComparator(field: SortableField, ascending: Boolean, directoriesFirst: B
 }
 
 /**
- * [files] narrowed to the names containing [filterQuery], in the shared sort order. Only recomputed when one of the inputs
+ * [files] in the shared sort order. Only recomputed when one of the inputs
  * really changes: they're usually read out of a UI state which also changes with every progress tick of a transfer, and
  * sorting a long list again for each of those ticks is wasted work.
  */
-fun filteredAndSorted(
+fun sorted(
     files: Flow<List<StorageNode>>,
-    filterQuery: Flow<String>,
     sortField: Flow<SortableField>,
     sortAscending: Flow<Boolean>,
     /** Folders before files (the filesystem's, AppSettings.foldersFirst) */
     directoriesFirst: Flow<Boolean> = flowOf(false)
 ): Flow<List<StorageNode>> =
-    filteredAndSortedOf(files.map { Unit to it }, filterQuery, sortField, sortAscending, directoriesFirst).map { it.second }
+    sortedOf(files.map { Unit to it }, sortField, sortAscending, directoriesFirst).map { it.second }
 
 /**
- * [filteredAndSorted] of lists which each come with what they're the list of ([T], e.g. a folder's path), handed on with
+ * [sorted] of lists which each come with what they're the list of ([T], e.g. a folder's path), handed on with
  * them: what the screen shows is then always of what it says it is, also while the next one is being sorted.
  */
-fun <T> filteredAndSortedOf(
+fun <T> sortedOf(
     files: Flow<Pair<T, List<StorageNode>>>,
-    filterQuery: Flow<String>,
     sortField: Flow<SortableField>,
     sortAscending: Flow<Boolean>,
     directoriesFirst: Flow<Boolean> = flowOf(false)
 ): Flow<Pair<T, List<StorageNode>>> = combine(
     files.distinctUntilChanged(),
-    filterQuery.distinctUntilChanged(),
     sortField,
     sortAscending,
     directoriesFirst
-) { (of, list), query, field, ascending, foldersFirst ->
-    of to list.filter { it.name.contains(query, ignoreCase = true) }
-        .sortedWith(fileComparator(field, ascending, foldersFirst))
+) { (of, list), field, ascending, foldersFirst ->
+    of to list.sortedWith(fileComparator(field, ascending, foldersFirst))
 }.flowOn(Dispatchers.Default)

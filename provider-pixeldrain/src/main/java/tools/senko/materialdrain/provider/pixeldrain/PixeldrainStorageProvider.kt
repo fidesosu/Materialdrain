@@ -20,7 +20,7 @@ import tools.senko.materialdrain.provider.api.ProviderError
 import tools.senko.materialdrain.provider.api.ProviderKind
 import tools.senko.materialdrain.provider.api.ProviderValidationResult
 import tools.senko.materialdrain.provider.api.StorageListing
-import tools.senko.materialdrain.provider.api.ArchiveEntryDetails
+import tools.senko.materialdrain.provider.api.ArchiveEntry
 import tools.senko.materialdrain.provider.api.ArchiveOps
 import tools.senko.materialdrain.provider.api.ZipInfo
 import tools.senko.materialdrain.provider.api.StorageNode
@@ -38,7 +38,7 @@ import tools.senko.materialdrain.provider.pixeldrain.internal.PixeldrainHttpClie
 import tools.senko.materialdrain.provider.pixeldrain.internal.PixeldrainUserApi
 import tools.senko.materialdrain.provider.pixeldrain.internal.PixeldrainUserApiImpl
 import java.io.OutputStream
-import tools.senko.materialdrain.provider.pixeldrain.internal.ApiResponse as PdResult
+import tools.senko.materialdrain.provider.pixeldrain.internal.PixeldrainResult
 
 private fun FilesystemEntry.toStorageNode(): StorageNode = StorageNode(
     ref = StorageRef(path = path, id = id),
@@ -73,37 +73,6 @@ private fun FilesystemEntry.toStorageNode(): StorageNode = StorageNode(
     } else null
 )
 
-/** The file-info model the detail card and downloads use, rebuilt from a Pixeldrain node. Null for folders. */
-fun StorageNode.toPixeldrainFileInfo(): FileInfoResponse? {
-    if (isDirectory) return null
-    val details = richDetails as? PixeldrainRichDetails
-    return FileInfoResponse(
-        id = details?.fileId ?: ref.id ?: ref.path,
-        name = name,
-        size = size ?: 0L,
-        views = details?.views,
-        bandwidthUsed = details?.bandwidthUsed,
-        bandwidthUsedPaid = details?.bandwidthUsedPaid,
-        downloads = details?.downloads,
-        dateUpload = createdAt.orEmpty(),
-        dateLastView = details?.dateLastView,
-        mimeType = mimeType,
-        thumbnailHref = details?.thumbnailHref,
-        hashSha256 = details?.sha256,
-        canEdit = details?.canEdit,
-        deleteAfterDate = details?.deleteAfterDate,
-        deleteAfterDownloads = details?.deleteAfterDownloads,
-        availability = details?.availability,
-        availabilityMessage = details?.availabilityMessage,
-        abuseType = details?.abuseType,
-        abuseReporterName = details?.abuseReporterName,
-        canDownload = details?.canDownload,
-        showAds = details?.showAds,
-        allowVideoPlayer = details?.allowVideoPlayer,
-        downloadSpeedLimit = details?.downloadSpeedLimit
-    )
-}
-
 private fun FileInfoResponse.toStorageNode(): StorageNode = StorageNode(
     ref = StorageRef(id = id),
     name = name,
@@ -137,9 +106,9 @@ private fun FileInfoResponse.toStorageNode(): StorageNode = StorageNode(
 private fun FileUploadResponse.toProviderError(): ProviderError =
     ProviderError(code = value ?: "error", message = message ?: "Request failed")
 
-private fun <T, R> PdResult<T>.map(transform: (T) -> R): ApiResponse<R> = when (this) {
-    is PdResult.Success -> ApiResponse.Success(transform(data))
-    is PdResult.Error -> ApiResponse.Error(errorDetails.toProviderError())
+private fun <T, R> PixeldrainResult<T>.map(transform: (T) -> R): ApiResponse<R> = when (this) {
+    is PixeldrainResult.Success -> ApiResponse.Success(transform(data))
+    is PixeldrainResult.Error -> ApiResponse.Error(errorDetails.toProviderError())
 }
 
 private fun FileUploadResponse.toUnitResponse(): ApiResponse<Unit> =
@@ -210,24 +179,24 @@ class PixeldrainStorageProvider(
 
         override suspend fun create(title: String, fileIds: List<String>): ApiResponse<String> =
             when (val result = coreApi.createList(apiKeyProvider(), title, fileIds)) {
-                is PdResult.Success -> result.data.id?.let { ApiResponse.Success(it) }
+                is PixeldrainResult.Success -> result.data.id?.let { ApiResponse.Success(it) }
                     ?: ApiResponse.Error(ProviderError("missing_id", "The new list has no id."))
-                is PdResult.Error -> ApiResponse.Error(result.errorDetails.toProviderError())
+                is PixeldrainResult.Error -> ApiResponse.Error(result.errorDetails.toProviderError())
             }
 
         override suspend fun update(id: String, title: String, fileIds: List<String>): ApiResponse<Unit> =
             coreApi.updateList(apiKeyProvider(), id, title, fileIds).let { result ->
                 when (result) {
-                    is PdResult.Success -> result.data.toUnitResponse()
-                    is PdResult.Error -> ApiResponse.Error(result.errorDetails.toProviderError())
+                    is PixeldrainResult.Success -> result.data.toUnitResponse()
+                    is PixeldrainResult.Error -> ApiResponse.Error(result.errorDetails.toProviderError())
                 }
             }
 
         override suspend fun delete(id: String): ApiResponse<Unit> =
             coreApi.deleteList(apiKeyProvider(), id).let { result ->
                 when (result) {
-                    is PdResult.Success -> result.data.toUnitResponse()
-                    is PdResult.Error -> ApiResponse.Error(result.errorDetails.toProviderError())
+                    is PixeldrainResult.Success -> result.data.toUnitResponse()
+                    is PixeldrainResult.Error -> ApiResponse.Error(result.errorDetails.toProviderError())
                 }
             }
     }
@@ -239,26 +208,13 @@ class PixeldrainStorageProvider(
     override val archives: ArchiveOps = object : ArchiveOps {
         override fun canOpen(archive: StorageRef): Boolean = archive.path.isNotBlank()
 
-        override suspend fun list(archive: StorageRef, inside: String): ApiResponse<List<StorageNode>> {
+        override suspend fun entries(archive: StorageRef): ApiResponse<List<ArchiveEntry>> {
             if (!canOpen(archive)) return ApiResponse.Error(ProviderError(ErrorCodes.NOT_SUPPORTED, "Only archives in the filesystem can be looked inside."))
             val body = when (val raw = filesystemApi.getZipInfo(apiKeyProvider(), archive.path)) {
-                is PdResult.Success -> raw.data
+                is PixeldrainResult.Success -> raw.data
                 else -> return ApiResponse.Error(ProviderError(ErrorCodes.NETWORK_ERROR, "The archive couldn't be read."))
             }
-            return when (val parsed = ZipInfo.entriesIn(body, inside)) {
-                is ApiResponse.Success -> ApiResponse.Success(
-                    parsed.data.map {
-                        StorageNode(
-                            ref = StorageRef(path = it.path),
-                            name = it.name,
-                            isDirectory = it.isDirectory,
-                            size = it.size,
-                            richDetails = if (it.isDirectory) null else ArchiveEntryDetails(archive, it.path),
-                        )
-                    }
-                )
-                is ApiResponse.Error -> ApiResponse.Error(parsed.error)
-            }
+            return ZipInfo.entries(body)
         }
 
         override suspend fun read(

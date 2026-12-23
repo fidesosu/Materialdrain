@@ -9,10 +9,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import tools.senko.materialdrain.ui.preview.PreviewSamples
 import tools.senko.materialdrain.ui.LocalPlayerSettings
 import tools.senko.materialdrain.util.VideoPositions
-import tools.senko.materialdrain.ui.icons.automirrored.filled.OpenInNew
 import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.res.Resources
 import android.content.Intent
 import android.media.AudioManager
 import android.provider.Settings
@@ -27,21 +25,16 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlin.math.roundToInt
 import android.net.Uri
-import android.util.Log
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -49,7 +42,6 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -57,15 +49,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import tools.senko.materialdrain.ui.icons.automirrored.filled.ArrowBack
-import tools.senko.materialdrain.ui.icons.automirrored.filled.KeyboardArrowRight
-import tools.senko.materialdrain.ui.icons.filled.BrokenImage
 import tools.senko.materialdrain.ui.icons.filled.Pause
 import tools.senko.materialdrain.ui.icons.filled.PlayArrow
-import tools.senko.materialdrain.ui.icons.filled.Repeat
 import tools.senko.materialdrain.ui.icons.filled.MoreVert
-import tools.senko.materialdrain.ui.icons.filled.Speed
 import tools.senko.materialdrain.ui.icons.filled.Replay
-import tools.senko.materialdrain.ui.icons.filled.Videocam
 import androidx.compose.material3.Card
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -85,7 +72,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.unit.dp
@@ -97,8 +83,6 @@ import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import androidx.compose.foundation.gestures.calculatePan
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -107,17 +91,11 @@ import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.media3.common.C
-import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
-import tools.senko.materialdrain.ui.icons.filled.Audiotrack
 import tools.senko.materialdrain.ui.icons.filled.Crop
 import tools.senko.materialdrain.ui.icons.filled.ScreenRotation
-import tools.senko.materialdrain.ui.icons.filled.Subtitles
-import java.util.Locale
 import kotlin.math.abs
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -128,17 +106,9 @@ import kotlin.time.Duration.Companion.milliseconds
 import tools.senko.materialdrain.ui.LocalBlurredBackdrop
 import tools.senko.materialdrain.ui.LocalReduceMotion
 import tools.senko.materialdrain.ui.LocalVideoLoop
-import tools.senko.materialdrain.ui.components.AppMenu
-import tools.senko.materialdrain.ui.components.AppMenuDivider
-import tools.senko.materialdrain.ui.components.AppMenuItem
-import tools.senko.materialdrain.ui.components.AppMenuPages
-import tools.senko.materialdrain.ui.components.MenuEdge
-import tools.senko.materialdrain.ui.components.MenuSide
 import tools.senko.materialdrain.util.formatDurationMillis
 import tools.senko.materialdrain.ui.preview.PreviewTheme
-import tools.senko.materialdrain.ui.preview.ThemePreviews
 import tools.senko.materialdrain.ui.preview.ScreenPreviews
-import tools.senko.materialdrain.ui.components.AppMenuPreview
 import androidx.compose.ui.res.stringResource
 import tools.senko.materialdrain.R
 import androidx.compose.animation.AnimatedContent
@@ -161,213 +131,6 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 
 private const val CONTROLS_HIDE_DELAY_MS = 3_000L
-@Composable
-fun InlineVideoPreview(
-    thumbnailSource: Any?, // Can be ByteArray, String (URL), Uri, etc.
-    contentDescription: String,
-    apiKey: String?,
-    modifier: Modifier = Modifier,
-    /** The space around the card; the file details leave none above it, so it starts right under the top bar. */
-    outerPadding: PaddingValues = PaddingValues(vertical = 8.dp),
-    onFullScreenClick: () -> Unit
-) {
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .aspectRatio(16f / 9f)
-            .padding(outerPadding),
-        shape = MediaCardShape
-    ) {
-        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            when (thumbnailSource) {
-                is ByteArray -> {
-                    val bitmap = rememberDecodedBitmap(thumbnailSource)
-                    if (bitmap != null) {
-                        Image(
-                            bitmap = bitmap,
-                            contentDescription = contentDescription,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop
-                        )
-                    } else {
-                        Icon(Icons.Filled.BrokenImage, contentDescription = stringResource(R.string.media_video_thumbnail_error), modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.error)
-                    }
-                }
-                is String, is Uri -> LayeredPreviewImage(
-                    fullSource = thumbnailSource,
-                    thumbnailSource = null,
-                    apiKey = apiKey,
-                    contentDescription = contentDescription,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                null -> Icon(Icons.Filled.Videocam, contentDescription = stringResource(R.string.media_video_thumbnail_unavailable), modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                else -> {
-                    Icon(Icons.Filled.BrokenImage, contentDescription = stringResource(R.string.media_video_thumbnail_unsupported), modifier = Modifier.size(48.dp), tint = MaterialTheme.colorScheme.error)
-                    Log.w(TAG_COIL, "Unsupported thumbnailSource type: ${thumbnailSource::class.java.name}")
-                }
-            }
-            // Tapping opens the player, the play button says so
-            Box(modifier = Modifier.fillMaxSize().clickable(onClick = onFullScreenClick), contentAlignment = Alignment.Center) {
-                Surface(
-                    shape = MediaControlShape,
-                    color = MediaScrim.Play,
-                    modifier = Modifier.size(56.dp)
-                ) {
-                    Icon(Icons.Filled.PlayArrow, contentDescription = stringResource(R.string.media_play_video), tint = Color.White, modifier = Modifier.padding(12.dp))
-                }
-            }
-        }
-    }
-}
-/** The pages of the video player's settings menu (see [VideoSettingsEntries]), besides its first. */
-private enum class VideoMenuPage { Speed, Subtitles, Audio }
-
-/** A track the player can pick, for the Subtitles and Audio pages: its [group], its [index] in it, and its [label]. */
-private class TrackChoice(val group: Tracks.Group, val index: Int, val label: String, val selected: Boolean)
-
-/**
- * The tracks of [type] (C.TRACK_TYPE_TEXT, C.TRACK_TYPE_AUDIO) the player has and can play, named for the menu: by
- * their own label, else their language, else their number.
- */
-@androidx.annotation.OptIn(UnstableApi::class)
-private fun Tracks.choicesOf(type: Int, res: Resources): List<TrackChoice> {
-    var number = 0
-    return groups.filter { it.type == type }.flatMap { group ->
-        (0 until group.length).filter { group.isTrackSupported(it) }.map { index ->
-            number++
-            val format = group.getTrackFormat(index)
-            val language = format.language?.takeIf { it.isNotBlank() && it != C.LANGUAGE_UNDETERMINED }
-                ?.let { Locale.forLanguageTag(it).displayName }
-            TrackChoice(group, index, format.label ?: language ?: res.getString(R.string.media_track, number), group.isTrackSelected(index))
-        }
-    }
-}
-
-/** Plays [choice] of the tracks of [type]; null turns that type off (the subtitles' Off). */
-@androidx.annotation.OptIn(UnstableApi::class)
-private fun Player.selectTrack(type: Int, choice: TrackChoice?) {
-    trackSelectionParameters = trackSelectionParameters.buildUpon().apply {
-        setTrackTypeDisabled(type, choice == null)
-        if (choice != null) setOverrideForType(TrackSelectionOverride(choice.group.mediaTrackGroup, choice.index))
-    }.build()
-}
-
-/** What the video player's settings menu shows and changes (see [VideoSettingsEntries]). */
-private class VideoMenuChoices(
-    val loop: Boolean,
-    val onLoop: (Boolean) -> Unit,
-    val speed: Float,
-    val onSpeed: (Float) -> Unit,
-    val subtitles: List<TrackChoice> = emptyList(),
-    val onSubtitle: (TrackChoice?) -> Unit = {},
-    val audio: List<TrackChoice> = emptyList(),
-    val onAudio: (TrackChoice) -> Unit = {},
-    val onOpenElsewhere: () -> Unit = {}
-)
-
-/**
- * The settings menu of the video player: Loop, Speed, Subtitles and Audio (where the video has subtitles, or more than one
- * sound track), each with its own page, and Open in another app. It sits in the box of the button which opens it, at the
- * top of the screen, and opens down from it. Choosing on a page leaves the menu open, so the change can be seen.
- */
-@Composable
-private fun BoxScope.VideoSettingsMenu(
-    expanded: Boolean,
-    onDismiss: () -> Unit,
-    page: VideoMenuPage?,
-    onPageChange: (VideoMenuPage?) -> Unit,
-    choices: VideoMenuChoices
-) {
-    AppMenu(expanded = expanded, onDismiss = onDismiss, side = MenuSide.Below, edge = MenuEdge.End) {
-        VideoSettingsEntries(page, onPageChange, choices)
-    }
-}
-
-/** The entries of [VideoSettingsMenu]: its first page ([page] null), or the speeds, the subtitles or the sound tracks. */
-@Composable
-private fun VideoSettingsEntries(page: VideoMenuPage?, onPageChange: (VideoMenuPage?) -> Unit, choices: VideoMenuChoices) {
-    // The page shown on the second level, kept while going back so it slides out as it was
-    var secondPage by remember { mutableStateOf(page ?: VideoMenuPage.Speed) }
-    fun open(to: VideoMenuPage) {
-        secondPage = to
-        onPageChange(to)
-    }
-    val back: @Composable (String) -> Unit = { name ->
-        AppMenuItem(text = name, leadingIcon = Icons.AutoMirrored.Filled.ArrowBack, onClick = { onPageChange(null) })
-        AppMenuDivider()
-    }
-    // Each page is measured even while another is shown, so the menu keeps one width
-    val speedPage: @Composable ColumnScope.() -> Unit = {
-        back(stringResource(R.string.media_speed))
-        PlaybackSpeeds.forEach { option ->
-            AppMenuItem(text = speedLabel(option), active = option == choices.speed, onClick = { choices.onSpeed(option) })
-        }
-    }
-    val subtitlesPage: @Composable ColumnScope.() -> Unit = {
-        if (choices.subtitles.isNotEmpty()) {
-            back(stringResource(R.string.media_subtitles))
-            AppMenuItem(text = stringResource(R.string.media_off), active = choices.subtitles.none { it.selected }, onClick = { choices.onSubtitle(null) })
-            choices.subtitles.forEach { track ->
-                AppMenuItem(text = track.label, active = track.selected, onClick = { choices.onSubtitle(track) })
-            }
-        }
-    }
-    val audioPage: @Composable ColumnScope.() -> Unit = {
-        if (choices.audio.size > 1) {
-            back(stringResource(R.string.media_audio))
-            choices.audio.forEach { track ->
-                AppMenuItem(text = track.label, active = track.selected, onClick = { choices.onAudio(track) })
-            }
-        }
-    }
-    val pages = mapOf(VideoMenuPage.Speed to speedPage, VideoMenuPage.Subtitles to subtitlesPage, VideoMenuPage.Audio to audioPage)
-    AppMenuPages(
-        showSecondary = page != null,
-        primary = {
-            AppMenuItem(
-                text = stringResource(R.string.media_loop),
-                active = choices.loop,
-                leadingIcon = Icons.Filled.Repeat,
-                onClick = { choices.onLoop(!choices.loop) }
-            )
-            AppMenuItem(
-                text = stringResource(R.string.media_speed),
-                leadingIcon = Icons.Filled.Speed,
-                trailingText = speedLabel(choices.speed),
-                trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                onClick = { open(VideoMenuPage.Speed) }
-            )
-            if (choices.subtitles.isNotEmpty()) {
-                AppMenuItem(
-                    text = stringResource(R.string.media_subtitles),
-                    leadingIcon = Icons.Filled.Subtitles,
-                    trailingText = choices.subtitles.firstOrNull { it.selected }?.label ?: stringResource(R.string.media_off),
-                    trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    onClick = { open(VideoMenuPage.Subtitles) }
-                )
-            }
-            if (choices.audio.size > 1) {
-                AppMenuItem(
-                    text = stringResource(R.string.media_audio),
-                    leadingIcon = Icons.Filled.Audiotrack,
-                    trailingText = choices.audio.firstOrNull { it.selected }?.label,
-                    trailingIcon = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                    onClick = { open(VideoMenuPage.Audio) }
-                )
-            }
-            AppMenuDivider()
-            // A player of its own may play what this one can't, or cast it
-            AppMenuItem(
-                text = stringResource(R.string.media_open_in_another_app),
-                leadingIcon = Icons.AutoMirrored.Filled.OpenInNew,
-                onClick = choices.onOpenElsewhere
-            )
-        },
-        secondary = { pages.getValue(secondPage)() },
-        otherPages = { pages.filterKeys { it != secondPage }.values.forEach { it() } }
-    )
-}
 
 /** Which way the double taps skipped, and how far in all: taps one after another the same way add up. */
 private data class SeekFeedback(val forward: Boolean, val seconds: Int)
@@ -1096,33 +859,11 @@ private fun VideoPlayerContent(videoUri: Uri, thumbnailUrl: String?, apiKey: Str
 
 // ---- Previews ----
 
-/** Without a thumbnail; with one, it's drawn as a picture is (see LayeredPreviewImage), which the preview can't load. */
-@ThemePreviews
-@Composable
-private fun InlineVideoPreviewPreview() {
-    PreviewTheme(padding = 16.dp) {
-        InlineVideoPreview(thumbnailSource = null, contentDescription = "Video", apiKey = null, onFullScreenClick = {})
-    }
-}
-
 /** Paused with its controls shown (the preview's player loads nothing, see rememberManagedPlayer). */
 @ScreenPreviews
 @Composable
 private fun FullscreenVideoPlayerPreview() {
     PreviewTheme {
         FullscreenVideoPlayer(videoUri = Uri.EMPTY, thumbnailUrl = null, apiKey = null, onBack = {}, title = PreviewSamples.video.name)
-    }
-}
-
-/** The playback settings: Loop and Speed (a video without subtitles or other sound tracks), and the speeds. */
-@ThemePreviews
-@Composable
-private fun VideoSettingsMenuPreview() {
-    PreviewTheme(padding = 8.dp) {
-        val choices = VideoMenuChoices(loop = true, onLoop = {}, speed = 1.5f, onSpeed = {})
-        Row {
-            AppMenuPreview { VideoSettingsEntries(page = null, onPageChange = {}, choices = choices) }
-            AppMenuPreview { VideoSettingsEntries(page = VideoMenuPage.Speed, onPageChange = {}, choices = choices) }
-        }
     }
 }

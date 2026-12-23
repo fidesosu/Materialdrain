@@ -1,5 +1,7 @@
 package tools.senko.materialdrain
 
+import tools.senko.materialdrain.provider.api.StorageRef
+import tools.senko.materialdrain.filesystem.OpenArchive
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -39,10 +41,42 @@ internal fun rememberListLook(settings: AppSettings): ListLook {
     return remember(compact, grid, relative) { ListLook(compact, grid, relative) }
 }
 
-/** What the main content shows: a [screen], and for a tab of the host [hostId], which of its tabs. */
-internal data class Shown(val screen: Screen, val tab: Tab?, val hostId: String) {
+/**
+ * What the main content shows: a [screen], and for a tab of the host [hostId], which of its tabs; over a Files or Lists
+ * tab, the [archive] opened as a folder from it.
+ */
+internal data class Shown(val screen: Screen, val tab: Tab?, val hostId: String, val archive: OpenArchive? = null) {
+    /** The tab, for what's kept of it (the looks of its folders). */
+    val tabKey: String get() = "$hostId:$screen:${tab?.id}"
+
     /** The page, for what it tells the app around it (see screenActions). */
-    val key: String get() = "$hostId:$screen:${tab?.id}"
+    val key: String get() = if (archive == null) tabKey else "$tabKey:${archive.openedAt}"
+}
+
+/** The archives opened as folders from tabs without folders, by host and tab (see [Shown.archive]), kept in the saved state. */
+internal val OpenArchivesSaver = androidx.compose.runtime.saveable.Saver<androidx.compose.runtime.snapshots.SnapshotStateMap<String, OpenArchive>, ArrayList<Any>>(
+    save = { open -> ArrayList(open.flatMap { (tab, archive) -> listOf(tab, archive.ref.path, archive.ref.id.orEmpty(), archive.name, archive.openedAt) }) },
+    restore = { saved ->
+        mutableStateMapOf<String, OpenArchive>().apply {
+            saved.chunked(5).forEach { (tab, path, id, name, openedAt) ->
+                put(tab as String, OpenArchive(StorageRef(path = path as String, id = (id as String).ifEmpty { null }), name as String, openedAt as Long))
+            }
+        }
+    }
+)
+
+/** The browser of [archive], opened as a folder from the Files or Lists [tab] of the host [hostId]: one per tab. */
+@Composable
+internal fun archiveViewModelFor(
+    hostId: String,
+    tab: Tab?,
+    archive: OpenArchive,
+    owner: androidx.lifecycle.ViewModelStoreOwner,
+    factory: ViewModelFactory
+): FilesystemViewModel {
+    val browser: FilesystemViewModel = viewModel(key = "archive:$hostId:${tab?.id}", viewModelStoreOwner = owner, factory = factory)
+    browser.bindArchive(hostId, archive)
+    return browser
 }
 
 /**
@@ -58,8 +92,23 @@ internal fun filesystemViewModelFor(
 ): FilesystemViewModel {
     val tabId = tab?.id ?: FilesystemViewModel.DEFAULT_TAB_ID
     val root = tab?.config?.rootFolder.orEmpty()
-    val browser: FilesystemViewModel = viewModel(key = "filesystem:$hostId:$tabId:$root", viewModelStoreOwner = owner, factory = factory)
+    val browser: FilesystemViewModel = viewModel(key = filesystemViewModelKey(hostId, tabId, root), viewModelStoreOwner = owner, factory = factory)
     browser.bind(hostId, tabId, root)
+    return browser
+}
+
+private fun filesystemViewModelKey(hostId: String, tabId: String, root: String) = "filesystem:$hostId:$tabId:$root"
+
+/** [filesystemViewModelFor] outside of the composition: the very same browser, made when the tab hasn't been shown yet. */
+internal fun filesystemViewModelOf(
+    hostId: String,
+    tab: Tab,
+    owner: androidx.lifecycle.ViewModelStoreOwner,
+    factory: ViewModelFactory
+): FilesystemViewModel {
+    val root = tab.config?.rootFolder.orEmpty()
+    val browser = androidx.lifecycle.ViewModelProvider(owner.viewModelStore, factory)[filesystemViewModelKey(hostId, tab.id, root), FilesystemViewModel::class.java]
+    browser.bind(hostId, tab.id, root)
     return browser
 }
 
@@ -70,6 +119,9 @@ internal class TabScrollStates(initial: Map<String, Pair<Int, Int>> = emptyMap()
     }
 
     fun of(key: String) = states.getOrPut(key) { androidx.compose.foundation.lazy.LazyListState() }
+
+    /** Every tab back at the top (see AwayReset). */
+    suspend fun scrollAllToTop() = states.values.forEach { it.scrollToItem(0) }
 
     companion object {
         val Saver = androidx.compose.runtime.saveable.Saver<TabScrollStates, ArrayList<Any>>(

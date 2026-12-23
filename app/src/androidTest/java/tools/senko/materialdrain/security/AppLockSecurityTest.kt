@@ -70,7 +70,7 @@ class AppLockSecurityTest {
     fun a_nothingIsFetchedWhileLocked() {
         // "Always": the app locks as it starts, before its first frame, as on a cold start (the tests share one process,
         // in which the app was just open)
-        app.prepare { setBiometricLock(true); setLockTimeoutSeconds(0) }
+        app.prepare { setBiometricLock(true); lockTimeoutSeconds.set(0) }
         app.fake.requests.clear()
         app.launch()
         app.waitLocked()
@@ -84,7 +84,7 @@ class AppLockSecurityTest {
     /** S1: a picture open fullscreen (a dialog, a window of its own) is closed or covered when the app locks again. */
     @Test
     fun b_fullscreenPictureIsCoveredByTheLock() {
-        app.prepare { setBiometricLock(true); setLockTimeoutSeconds(0) }
+        app.prepare { setBiometricLock(true); lockTimeoutSeconds.set(0) }
         app.launch()
         unlock()
         app.tapTab("Files")
@@ -106,7 +106,7 @@ class AppLockSecurityTest {
     /** S1: a file's menu (a popup, a window of its own) is closed or covered when the app locks again. */
     @Test
     fun c_fileMenuIsCoveredByTheLock() {
-        app.prepare { setBiometricLock(true); setLockTimeoutSeconds(0) }
+        app.prepare { setBiometricLock(true); lockTimeoutSeconds.set(0) }
         app.launch()
         unlock()
         app.tapTab("Files")
@@ -130,7 +130,7 @@ class AppLockSecurityTest {
      */
     @Test
     fun d_recentAppsPicture() {
-        app.prepare { setBiometricLock(true); setLockTimeoutSeconds(0) }
+        app.prepare { setBiometricLock(true); lockTimeoutSeconds.set(0) }
         app.launch()
         unlock()
         app.tapTab("Files")

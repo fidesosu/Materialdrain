@@ -1,5 +1,6 @@
 package tools.senko.materialdrain.files
 
+import tools.senko.materialdrain.ui.icons.filled.FolderZip
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.clickable
@@ -108,10 +109,12 @@ fun FileItemMenu(
     /** Only for a song, while songs play in the background (see SongQueue). */
     onAddToQueue: (() -> Unit)? = null,
     /** Shares the file itself, for a host whose files have no link ([shareUrl] null). */
-    onShareFile: (() -> Unit)? = null
+    onShareFile: (() -> Unit)? = null,
+    /** Opens an archive as a folder; null for what isn't one, or can't be. */
+    onBrowse: (() -> Unit)? = null
 ) {
     OverflowMenuButton(contentDescription = stringResource(R.string.browser_more_options_for, file.name)) { close ->
-        FileItemMenuEntries(close, shareUrl, canDelete, onDownload, onAddToFilesystem, onAddToList, onDelete, onRemoveFromList, onAddToQueue, onShareFile)
+        FileItemMenuEntries(close, shareUrl, canDelete, onDownload, onAddToFilesystem, onAddToList, onDelete, onRemoveFromList, onAddToQueue, onShareFile, onBrowse)
     }
 }
 
@@ -131,6 +134,7 @@ private fun FileItemMenuEntries(
     onRemoveFromList: (() -> Unit)?,
     onAddToQueue: (() -> Unit)? = null,
     onShareFile: (() -> Unit)? = null,
+    onBrowse: (() -> Unit)? = null,
     addToOpen: Boolean = false
 ) {
     val context = LocalContext.current
@@ -140,6 +144,7 @@ private fun FileItemMenuEntries(
     AppMenuPages(
         showSecondary = addToPageOpen,
         primary = {
+            onBrowse?.let { browse -> BrowseMenuItem { close(); browse() } }
             AppMenuItem(stringResource(R.string.browser_download), leadingIcon = Icons.Filled.Download, onClick = { close(); onDownload() })
             if (url != null) {
                 AppMenuItem(stringResource(R.string.browser_share_link), leadingIcon = Icons.Filled.Share, onClick = { close(); shareLink(context, url) })
@@ -172,6 +177,11 @@ private fun FileItemMenuEntries(
     )
 }
 
+/** "Browse" in the menu of an archive: opens it as a folder, without its details first. */
+@Composable
+internal fun BrowseMenuItem(onClick: () -> Unit) =
+    AppMenuItem(stringResource(R.string.browser_browse), leadingIcon = Icons.Filled.FolderZip, supportingText = stringResource(R.string.browser_browse_supporting), onClick = onClick)
+
 /** An action on one or more files, which is confirmed or configured in a dialog first. */
 sealed class FileActionRequest(val files: List<StorageNode>) {
     class Delete(files: List<StorageNode>) : FileActionRequest(files)
@@ -186,7 +196,7 @@ sealed class FileActionRequest(val files: List<StorageNode>) {
 @Composable
 fun FileActionDialogs(
     request: FileActionRequest?,
-    fileInfoViewModel: FileInfoViewModel,
+    filesViewModel: FilesViewModel,
     filesystemViewModel: FilesystemViewModel,
     onDismiss: () -> Unit,
     onStarted: () -> Unit,
@@ -196,15 +206,15 @@ fun FileActionDialogs(
     FileActionDialogs(
         request = request,
         handlers = FileActionHandlers(
-            deleteFiles = fileInfoViewModel::deleteFiles,
+            deleteFiles = filesViewModel::deleteFiles,
             folderRootPath = filesystemViewModel.browseRootPath,
             folderRootName = filesystemViewModel.browseRootName,
             listSubdirectories = filesystemViewModel::listSubdirectories,
-            addToFilesystem = fileInfoViewModel::addFilesToFilesystem,
-            createList = fileInfoViewModel::createListFromFiles,
-            loadLists = fileInfoViewModel::loadEditableLists,
-            addToList = fileInfoViewModel::addFilesToList,
-            removeFromList = fileInfoViewModel::removeFilesFromList
+            addToFilesystem = filesViewModel::addFilesToFilesystem,
+            createList = filesViewModel::createListFromFiles,
+            loadLists = filesViewModel::loadEditableLists,
+            addToList = filesViewModel::addFilesToList,
+            removeFromList = filesViewModel::removeFilesFromList
         ),
         onDismiss = onDismiss,
         onStarted = onStarted,

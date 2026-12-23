@@ -7,17 +7,20 @@
         <!-- The login and the provider credentials are encrypted with a Keystore key which is not part of a backup -->
         <exclude domain="sharedpref" path="pixeldrain_secure_prefs.xml" />
         <exclude domain="sharedpref" path="provider_secure_prefs.xml" />
-        <!-- The plain copies of the settings which hold the API key and the provider config state are not backed up -->
+        <!-- What the app remembers of this device (the last screen, the update checks), and where versions before 1.5.0 kept the API
+         key in plain text. The settings themselves are in app_settings, which is backed up, as are the hosts (provider_prefs) -->
         <exclude domain="sharedpref" path="pixeldrain_prefs.xml" />
-        <exclude domain="sharedpref" path="provider_prefs.xml" />
-        <!-- Where videos were left: only of use on this device -->
+        <!-- Only of use on this device: where videos were left, unfinished downloads, the list of the backups made in the app -->
         <exclude domain="sharedpref" path="video_positions.xml" />
+        <exclude domain="sharedpref" path="partial_downloads.xml" />
+        <exclude domain="sharedpref" path="saved_backups.xml" />
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="pixeldrain_secure_prefs.xml" />
         <exclude domain="sharedpref" path="provider_secure_prefs.xml" />
         <exclude domain="sharedpref" path="pixeldrain_prefs.xml" />
-        <exclude domain="sharedpref" path="provider_prefs.xml" />
         <exclude domain="sharedpref" path="video_positions.xml" />
+        <exclude domain="sharedpref" path="partial_downloads.xml" />
+        <exclude domain="sharedpref" path="saved_backups.xml" />
     </device-transfer>
 </data-extraction-rules>

@@ -107,10 +107,10 @@ class UpdateCheckTest {
     fun devBuildsAreLookedForOnlyWhenAsked() = runBlocking {
         val code = installed.versionCode
         serve(stablePath to release(code - 1), devPath to release(code + 1, "1.6.9-dev.1"))
-        settings.setIncludeDevUpdates(false)
+        settings.includeDevUpdates.set(false)
         assertEquals(UpdateResult.UpToDate, updates.check())
         assertTrue(server.takeRequestPaths().none { it == devPath })
-        settings.setIncludeDevUpdates(true)
+        settings.includeDevUpdates.set(true)
         val result = updates.check()
         assertTrue(result is UpdateResult.Available && result.update.isDev)
     }
@@ -118,8 +118,8 @@ class UpdateCheckTest {
     @Test
     fun aSkippedVersionIsntOfferedOnOpeningButANewerOneIs() = runBlocking {
         val code = installed.versionCode
-        settings.setIncludeDevUpdates(false)
-        settings.setCheckUpdatesOnOpening(true)
+        settings.includeDevUpdates.set(false)
+        settings.checkUpdatesOnOpening.set(true)
         serve(stablePath to release(code + 1))
         settings.skippedUpdateCode = code + 1
         settings.lastUpdateCheck = 0
@@ -135,14 +135,14 @@ class UpdateCheckTest {
     @Test
     fun theCheckOnOpeningWaitsBetweenChecksAndForItsSetting() = runBlocking {
         val code = installed.versionCode
-        settings.setIncludeDevUpdates(false)
+        settings.includeDevUpdates.set(false)
         serve(stablePath to release(code + 1))
-        settings.setCheckUpdatesOnOpening(false)
+        settings.checkUpdatesOnOpening.set(false)
         settings.lastUpdateCheck = 0
         updates.checkOnOpening()
         assertEquals(0, server.requestCount)
 
-        settings.setCheckUpdatesOnOpening(true)
+        settings.checkUpdatesOnOpening.set(true)
         settings.lastUpdateCheck = System.currentTimeMillis()
         updates.checkOnOpening()
         assertEquals(0, server.requestCount)

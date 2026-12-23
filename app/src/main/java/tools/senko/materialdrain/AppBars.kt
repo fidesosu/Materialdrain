@@ -23,9 +23,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.media3.common.util.UnstableApi
 import kotlinx.coroutines.flow.map
-import tools.senko.materialdrain.files.DownloadStatus
+import tools.senko.materialdrain.download.DownloadStatus
 import tools.senko.materialdrain.hosts.HostSwitcher
-import tools.senko.materialdrain.files.FileInfoViewModel
+import tools.senko.materialdrain.files.FilesViewModel
 import tools.senko.materialdrain.browser.BrowserMode
 import tools.senko.materialdrain.filesystem.FilesystemViewModel
 import tools.senko.materialdrain.settings.ui.SettingsScreenContent
@@ -50,7 +50,6 @@ import tools.senko.materialdrain.ui.icons.filled.Cloud
 import tools.senko.materialdrain.upload.UploadUiState
 import tools.senko.materialdrain.settings.ui.rememberPreviewSettings
 import androidx.compose.ui.res.stringResource
-import tools.senko.materialdrain.R
 
 /**
  * The bar at the top of the app: the screen's title (or, on the browse screens, the host switcher over the middle of the
@@ -145,12 +144,12 @@ internal fun ColumnScope.TransferBarSlot(
     currentScreen: Screen,
     uploadViewModel: UploadViewModel,
     filesystemViewModel: FilesystemViewModel,
-    fileInfoViewModel: FileInfoViewModel,
+    filesViewModel: FilesViewModel,
 ) {
     val uploadUiState by uploadViewModel.uiState.collectAsState()
     val filesystemUpload by filesystemViewModel.uploadProgress.collectAsState()
-    val fileInfoUiState by fileInfoViewModel.uiState.collectAsState()
-    val downloads by fileInfoViewModel.downloads.collectAsState()
+    val filesUiState by filesViewModel.uiState.collectAsState()
+    val downloads by filesViewModel.downloads.collectAsState()
     // The upload screen's upload, or the Files screen's (see UploadViewModel.uploadNow), on either
     val upload = if (uploadUiState.isLoading && (currentScreen == Screen.Upload || currentScreen == Screen.Files)) {
         TransferProgress(
@@ -188,11 +187,11 @@ internal fun ColumnScope.TransferBarSlot(
                 label = stringResource(R.string.app_of_files_done, batch.doneFiles, batch.totalFiles)
             )
         } ?: run {
-            val isActive = { download: tools.senko.materialdrain.files.FileDownloadState ->
+            val isActive = { download: tools.senko.materialdrain.download.FileDownloadState ->
                 download.status == DownloadStatus.DOWNLOADING || download.status == DownloadStatus.PENDING
             }
             val activeDownload = when (currentScreen) {
-                Screen.FileDetail -> fileInfoUiState.fileInfo?.key?.let { downloads.active[it] }?.takeIf(isActive)
+                Screen.FileDetail -> filesUiState.fileInfo?.key?.let { downloads.active[it] }?.takeIf(isActive)
                 Screen.Files, Screen.Filesystem, Screen.Lists -> downloads.active.values.firstOrNull(isActive)
                 else -> null
             }
@@ -321,7 +320,8 @@ private fun AppSettingsPreview() = AppFramePreview(Screen.Settings) {
         accountViewModel = environment.accountViewModel,
         apiKeyInput = "",
         onApiKeyInputChange = {},
-        providerSettingsViewModel = environment.providerSettingsViewModel,
+        hostsSettingsViewModel = environment.hostsSettingsViewModel,
+        backupsViewModel = environment.backupsViewModel,
         fabHeight = 0.dp,
         isFabVisible = false,
         onNavigateBack = {}

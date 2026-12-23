@@ -1,12 +1,11 @@
 package tools.senko.materialdrain.upload
 
+import tools.senko.materialdrain.util.copyToClipboard
+import androidx.compose.ui.res.pluralStringResource
 import tools.senko.materialdrain.ui.LocalBottomInset
 import tools.senko.materialdrain.ui.theme.AppShapes
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
-import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -34,10 +33,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import tools.senko.materialdrain.ui.components.DotScrollbar
 import tools.senko.materialdrain.ui.components.InfoRow
-import tools.senko.materialdrain.ui.media.AudioPlayerPreview
+import tools.senko.materialdrain.ui.media.SongDetailsPlayer
 import tools.senko.materialdrain.ui.media.FullScreenMediaPreviewDialog
 import tools.senko.materialdrain.ui.media.InlineImagePreview
-import tools.senko.materialdrain.ui.media.InlineTextPreview
+import tools.senko.materialdrain.text.InlineTextPreview
 import tools.senko.materialdrain.ui.media.InlineVideoPreview
 import tools.senko.materialdrain.ui.media.rememberDecodedBitmap
 import tools.senko.materialdrain.util.formatDurationMillis
@@ -267,7 +266,7 @@ fun UploadScreenContent(
                             }
 
                             if (file.mimeType?.startsWith("audio/") == true) {
-                                AudioPlayerPreview(
+                                SongDetailsPlayer(
                                     audioUri = file.uri,
                                     apiKey = null,
                                     title = null,
@@ -298,7 +297,7 @@ fun UploadScreenContent(
                             supportingText = {
                                 val size = uiState.textToUpload.toByteArray().size.toLong()
                                 Text(
-                                    text = if (size > 0) "${uiState.textToUpload.length} characters · ${formatSize(size)}" else stringResource(R.string.upload_uploaded_as_a_txt_file),
+                                    text = if (size > 0) pluralStringResource(R.plurals.common_characters, uiState.textToUpload.length, uiState.textToUpload.length, formatSize(size)) else stringResource(R.string.upload_uploaded_as_a_txt_file),
                                     modifier = Modifier.fillMaxWidth(),
                                     textAlign = TextAlign.End
                                 )
@@ -406,7 +405,7 @@ private fun UploadResultCard(fileId: String?) {
                 }
             }
             if (fileId != null) {
-                IconButton(onClick = { copyToClipboard(context, pixeldrainLink(fileId), res.getString(R.string.upload_link_copied_to_clipboard)) }) {
+                IconButton(onClick = { copyLinks(context, pixeldrainLink(fileId), res.getString(R.string.upload_link_copied_to_clipboard)) }) {
                     Icon(Icons.Filled.ContentCopy, contentDescription = stringResource(R.string.upload_copy_link), tint = MaterialTheme.colorScheme.onPrimaryContainer)
                 }
             }
@@ -416,9 +415,8 @@ private fun UploadResultCard(fileId: String?) {
 
 private fun pixeldrainLink(fileId: String) = "https://pixeldrain.com/u/$fileId"
 
-private fun copyToClipboard(context: Context, text: String, toastMessage: String) {
-    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    clipboard.setPrimaryClip(ClipData.newPlainText(context.getString(R.string.upload_clip_label), text))
+private fun copyLinks(context: Context, text: String, toastMessage: String) {
+    copyToClipboard(context, context.getString(R.string.upload_clip_label), text)
     Toast.makeText(context, toastMessage, Toast.LENGTH_SHORT).show()
 }
 
@@ -445,7 +443,7 @@ private fun QueuedFilesCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (doneCount > 0) stringResource(R.string.upload_done_of, doneCount, items.size) else stringResource(R.string.upload_files_selected, items.size),
+                        text = if (doneCount > 0) stringResource(R.string.upload_done_of, doneCount, items.size) else pluralStringResource(R.plurals.upload_files_selected, items.size, items.size),
                         style = MaterialTheme.typography.titleMedium
                     )
                     Text(
@@ -457,7 +455,7 @@ private fun QueuedFilesCard(
                 if (doneCount > 0) {
                     TextButton(onClick = {
                         val links = items.mapNotNull { it.fileId }.joinToString("\n") { pixeldrainLink(it) }
-                        copyToClipboard(context, links, res.getString(R.string.upload_links_copied_to_clipboard))
+                        copyLinks(context, links, res.getString(R.string.upload_links_copied_to_clipboard))
                     }) { Text(stringResource(R.string.upload_copy_links)) }
                 }
                 TextButton(onClick = onClear, enabled = !isUploading) { Text(stringResource(R.string.upload_clear)) }
@@ -518,7 +516,7 @@ private fun QueuedFileRow(item: UploadItem, isUploading: Boolean, onRemove: (Int
         }
         val fileId = item.fileId
         if (item.status == UploadItemStatus.DONE && fileId != null) {
-            IconButton(onClick = { copyToClipboard(context, pixeldrainLink(fileId), res.getString(R.string.upload_link_copied_to_clipboard)) }) {
+            IconButton(onClick = { copyLinks(context, pixeldrainLink(fileId), res.getString(R.string.upload_link_copied_to_clipboard)) }) {
                 Icon(Icons.Filled.ContentCopy, contentDescription = stringResource(R.string.upload_copy_link))
             }
         } else if (!isUploading) {

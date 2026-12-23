@@ -11,7 +11,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import tools.senko.materialdrain.ContentChanges
 import tools.senko.materialdrain.auth.SessionManager
-import tools.senko.materialdrain.files.filteredAndSorted
+import tools.senko.materialdrain.files.sorted
 import tools.senko.materialdrain.provider.ProviderConfigStore
 import tools.senko.materialdrain.provider.ProviderRegistry
 import tools.senko.materialdrain.provider.api.ApiResponse
@@ -26,6 +26,8 @@ import android.content.res.Resources
 import tools.senko.materialdrain.R
 
 data class ListsUiState(
+    /** The change of the hosts this state is of (see ProviderConfigStore.changes): a new one empties it a moment later. */
+    val hostChange: Int = 0,
     val isLoading: Boolean = false,
     val lists: List<FileList> = emptyList(),
     val errorMessage: String? = null,
@@ -35,10 +37,7 @@ data class ListsUiState(
     val openedList: FileList? = null,
     val isLoadingListFiles: Boolean = false,
     val listFiles: List<StorageNode> = emptyList(),
-    val listFilesErrorMessage: String? = null,
-
-    // Filtering state for the opened list's files; reset whenever the opened list changes
-    val listFilterQuery: String = ""
+    val listFilesErrorMessage: String? = null
 )
 
 /** The lists of files of the active provider: the overview, and the contents of the list which is opened. */
@@ -52,22 +51,22 @@ class ListViewModel(
     contentChanges: ContentChanges
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(ListsUiState())
+    private val _uiState = MutableStateFlow(ListsUiState(hostChange = configStore.changes.value))
     val uiState: StateFlow<ListsUiState> = _uiState.asStateFlow()
 
     private val _displayedListFiles = MutableStateFlow<List<StorageNode>>(emptyList())
-    /** The opened list's files, filtered and sorted by the shared sort order. */
+    /** The opened list's files, sorted by the shared sort order. */
     val displayedListFiles: StateFlow<List<StorageNode>> = _displayedListFiles.asStateFlow()
 
     init {
         loadApiKey()
         restoreOpenedList()
         viewModelScope.launch {
-            configStore.changes.drop(1).collect {
+            configStore.changes.drop(1).collect { change ->
                 ProviderLog.i("Lists", "active host changed, reloading the lists")
                 appSettings.openedList = null
                 _uiState.update {
-                    it.copy(lists = emptyList(), openedList = null, listFiles = emptyList(), errorMessage = null, listFilterQuery = "")
+                    it.copy(lists = emptyList(), openedList = null, listFiles = emptyList(), errorMessage = null, hostChange = change)
                 }
                 loadApiKey()
             }
@@ -76,6 +75,11 @@ class ListViewModel(
         // A login, a logout or a saved API key
         viewModelScope.launch {
             sessionManager.apiKey.drop(1).collect { loadApiKey() }
+        }
+
+        // Back after a long time away: the overview of the lists again (see AwayReset)
+        viewModelScope.launch {
+            appSettings.freshStartAt.drop(1).collect { closeList() }
         }
 
         // Files added to a list, a list created, a file deleted elsewhere: the lists and the opened one may show them
@@ -87,19 +91,14 @@ class ListViewModel(
             }
         }
 
-        // Recomputes displayedListFiles whenever the opened list's files, the filter, or the shared sorting changes
+        // Recomputes displayedListFiles whenever the opened list's files or the shared sorting changes
         viewModelScope.launch {
-            filteredAndSorted(
+            sorted(
                 uiState.map { it.listFiles },
-                uiState.map { it.listFilterQuery },
                 appSettings.sortField,
                 appSettings.sortAscending
-            ).collect { sortedAndFiltered -> _displayedListFiles.value = sortedAndFiltered }
+            ).collect { _displayedListFiles.value = it }
         }
-    }
-
-    fun onListFilterQueryChanged(query: String) {
-        _uiState.update { it.copy(listFilterQuery = query) }
     }
 
     /** Reopens the list that was open when the app was closed, if it belongs to the active host. */
@@ -156,7 +155,7 @@ class ListViewModel(
 
     fun openList(list: FileList) {
         appSettings.openedList = SavedOpenedList(configStore.activeProviderId.value, list)
-        _uiState.update { it.copy(openedList = list, listFiles = emptyList(), listFilesErrorMessage = null, listFilterQuery = "") }
+        _uiState.update { it.copy(openedList = list, listFiles = emptyList(), listFilesErrorMessage = null) }
         fetchOpenedListFiles()
     }
 
@@ -165,7 +164,7 @@ class ListViewModel(
     fun closeList() {
         appSettings.openedList = null
         _uiState.update {
-            it.copy(openedList = null, listFiles = emptyList(), isLoadingListFiles = false, listFilesErrorMessage = null, listFilterQuery = "")
+            it.copy(openedList = null, listFiles = emptyList(), isLoadingListFiles = false, listFilesErrorMessage = null)
         }
     }
 

@@ -1,9 +1,8 @@
 package tools.senko.materialdrain.settings.ui
 
+import tools.senko.materialdrain.util.copyToClipboard
 import tools.senko.materialdrain.BuildConfig
 import tools.senko.materialdrain.ui.theme.AppShapes
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.os.Build
@@ -124,8 +123,7 @@ fun SettingsEnvironment.AboutSection() {
         }
 
         OutlinedButton(onClick = {
-            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText(res.getString(R.string.settings_materialdrain_version), about.asText()))
+            copyToClipboard(context, res.getString(R.string.settings_materialdrain_version), about.asText())
             copied = true
         }) {
             Icon(Icons.Filled.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))

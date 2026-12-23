@@ -3,9 +3,7 @@ package tools.senko.materialdrain.provider.api
 /** @param inconclusive nothing failed, but it couldn't be confirmed either (e.g. no endpoint to check credentials against) */
 data class FieldValidation(val fieldId: String, val label: String, val ok: Boolean, val message: String, val inconclusive: Boolean = false)
 
-data class ProviderValidationResult(val fields: List<FieldValidation>) {
-    val allOk: Boolean get() = fields.all { it.ok || it.inconclusive }
-}
+data class ProviderValidationResult(val fields: List<FieldValidation>)
 
 /**
  * One storage backend. The UI never talks to Pixeldrain/WebDAV/S3/generic-REST types directly — it goes

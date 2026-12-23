@@ -40,39 +40,6 @@ data class FilesystemEntry(
     @SerialName("download_speed_limit") val downloadSpeedLimit: Long? = null
 )
 
-// Extension function to convert FilesystemEntry to FileInfoResponse
-fun FilesystemEntry.toFileInfoResponse(): FileInfoResponse? {
-    if (this.type == "file") {
-        return FileInfoResponse(
-            id = this.id ?: this.path,
-            name = this.name,
-            size = this.fileSize,
-            views = this.views,
-            bandwidthUsed = this.bandwidthUsed,
-            bandwidthUsedPaid = this.bandwidthUsedPaid,
-            downloads = this.downloads,
-            dateUpload = this.created,
-            dateLastView = this.dateLastView,
-            mimeType = this.mimeType ?: this.fileType.ifBlank { null },
-            thumbnailHref = this.thumbnailHref,
-            hashSha256 = this.sha256Sum.ifBlank { null },
-            canEdit = this.canEdit,
-            deleteAfterDate = this.deleteAfterDate,
-            deleteAfterDownloads = this.deleteAfterDownloads,
-            availability = this.availability,
-            availabilityMessage = this.availabilityMessage,
-            abuseType = this.abuseType,
-            abuseReporterName = this.abuseReporterName,
-            canDownload = this.canDownload,
-            showAds = this.showAds,
-            allowVideoPlayer = this.allowVideoPlayer,
-            downloadSpeedLimit = this.downloadSpeedLimit
-        )
-    }
-    return null
-}
-
-
 @Serializable
 data class FilesystemPermissions(
     val owner: Boolean,

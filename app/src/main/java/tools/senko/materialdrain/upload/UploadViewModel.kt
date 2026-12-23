@@ -1,22 +1,13 @@
 package tools.senko.materialdrain.upload
 
+import tools.senko.materialdrain.util.copyToClipboard
 import tools.senko.materialdrain.provider.api.StorageRef
 import tools.senko.materialdrain.provider.api.StorageNode
-import android.content.ClipboardManager
-import android.content.ClipData
 import android.app.Application
 import android.content.Context
-import android.content.pm.PackageInfo
-import android.content.pm.PackageManager
 import android.graphics.Bitmap // Added for video thumbnail
-import android.graphics.pdf.PdfRenderer
-import android.media.MediaMetadataRetriever
 import android.net.Uri
-import android.os.ParcelFileDescriptor
 import android.util.Log
-import android.system.OsConstants
-import android.system.Os
-import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -34,19 +25,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import java.io.BufferedReader
 import java.io.ByteArrayOutputStream // Added for video thumbnail
 import java.io.File
-import java.io.FileOutputStream
-import java.io.IOException
-import java.io.InputStreamReader
 import tools.senko.materialdrain.provider.ProviderConfigStore
 import tools.senko.materialdrain.provider.ProviderRegistry
 import tools.senko.materialdrain.provider.api.ApiResponse
 import tools.senko.materialdrain.provider.api.ProviderKind
-import tools.senko.materialdrain.provider.pixeldrain.internal.PixeldrainCoreApi
 import tools.senko.materialdrain.auth.SessionManager
-import tools.senko.materialdrain.files.isTextFile
 import tools.senko.materialdrain.transfer.TransferInfo
 import tools.senko.materialdrain.transfer.TransferKind
 import tools.senko.materialdrain.transfer.TransferOutcome
@@ -57,97 +42,9 @@ import tools.senko.materialdrain.util.readContentUriInfo
 import tools.senko.materialdrain.settings.AppSettings
 import tools.senko.materialdrain.UiMessages
 import tools.senko.materialdrain.R
-import tools.senko.materialdrain.ui.media.MediaCovers
 
-// SharedPreferences constants
 private const val TAG = "PIXEL_VM_DEBUG" // Tag for Logcat
-private const val TEXT_PREVIEW_MAX_LENGTH = 4096 // Max 4KB for text preview
-private const val VIDEO_THUMBNAIL_QUALITY = 75 // JPEG quality for video thumbnails
-private const val VIDEO_THUMBNAIL_TARGET_TIME_US = 1_000_000L // 1 second for thumbnail
-private const val VIDEO_THUMBNAIL_PX = 512 // Longest side a video thumbnail is decoded at, about as big as it's shown
-private const val APK_ICON_SIZE_PX = 192 // APK icons are drawn at this size for the preview
 private const val MAX_PARALLEL_UPLOADS = 3
-
-enum class UploadItemStatus { PENDING, UPLOADING, DONE, FAILED }
-
-data class UploadItem(
-    val id: Int,
-    val uri: Uri,
-    val name: String,
-    val sizeBytes: Long?,
-    val mimeType: String?,
-    /** When the file was last changed on the device, for uploading in that order (AppSettings.uploadInModifiedOrder) */
-    val lastModifiedMillis: Long? = null,
-    val status: UploadItemStatus = UploadItemStatus.PENDING,
-    val uploadedBytes: Long = 0L,
-    val fileId: String? = null,
-    val errorMessage: String? = null
-)
-
-/**
- * [items] in the order they were last changed, oldest first, so the newest goes up last and is at the top of a list
- * ordered by upload. Files whose date isn't known go after the rest, in the order they were picked; files changed at
- * the same moment also keep that order.
- */
-internal fun inModifiedOrder(items: List<UploadItem>): List<UploadItem> =
-    items.sortedBy { it.lastModifiedMillis ?: Long.MAX_VALUE }
-
-/**
- * The one file picked for upload, with what its preview shows. Which of the details are filled depends on its type:
- * the audio ones for audio, the video ones for video, and so on.
- *
- * Not a data class: it holds pictures as byte arrays, which a data class would only compare by reference anyway. One is
- * made per pick and never changed, so comparing by identity is right.
- */
-class PickedFile(
-    val uri: Uri,
-    val name: String?,
-    val sizeBytes: Long?,
-    val mimeType: String?,
-    /** What couldn't be read of it for the preview (its text, the album, the video frame...), shown under it */
-    val detailsError: String? = null,
-    val textContent: String? = null,
-    // Audio
-    val audioDurationMillis: Long? = null,
-    val audioBitrate: Int? = null,
-    val audioArtist: String? = null,
-    val audioAlbum: String? = null,
-    val audioAlbumArt: ByteArray? = null,
-    // Video
-    val videoThumbnail: ByteArray? = null,
-    val videoDurationMillis: Long? = null,
-    // PDF
-    val pdfPageCount: Int? = null,
-    // APK
-    val apkVersionName: String? = null,
-    val apkPackageName: String? = null,
-    val apkIcon: ByteArray? = null
-)
-
-data class UploadUiState(
-    val isLoading: Boolean = false,
-    val uploadResult: UploadResult? = null,
-    // A failure of the upload itself, shown as a dialog
-    val errorMessage: String? = null,
-    // Pixeldrain needs the login to upload and there is none: the app asks for it (see App.kt)
-    val apiKeyMissing: Boolean = false,
-    val uploadTotalSizeBytes: Long? = null,
-    val uploadedBytes: Long = 0L,
-    val uploadSpeedBytesPerSec: Long = 0L,
-    val uploadEtaSeconds: Long? = null,
-    // Multi-file selection (used when more than one file is picked)
-    val queuedItems: List<UploadItem> = emptyList(),
-    val textToUpload: String = "",
-    // A single picked file (more than one go to queuedItems)
-    val pickedFile: PickedFile? = null
-) {
-    val hasUploadable: Boolean
-        get() = pickedFile != null || textToUpload.isNotBlank() ||
-            queuedItems.any { it.status == UploadItemStatus.PENDING || it.status == UploadItemStatus.FAILED }
-}
-
-/** The outcome of one upload, the same for every host. */
-data class UploadResult(val success: Boolean, val id: String? = null, val message: String? = null)
 
 class UploadViewModel(
     private val application: Application,
@@ -172,8 +69,8 @@ class UploadViewModel(
             provider.shareUrl(StorageNode(ref = StorageRef(id = id), name = name, isDirectory = false))
         }
         if (links.isEmpty()) return
-        application.getSystemService(ClipboardManager::class.java)
-            ?.setPrimaryClip(ClipData.newPlainText(if (links.size == 1) application.getString(R.string.files_link) else application.getString(R.string.upload_links), links.joinToString("\n")))
+        val label = application.getString(if (links.size == 1) R.string.files_link else R.string.upload_links)
+        copyToClipboard(application, label, links.joinToString("\n"))
     }
 
     /** Pixeldrain uploads need the login; other hosts take their own credentials. */
@@ -240,20 +137,21 @@ class UploadViewModel(
         }
     }
 
+    /** Without the files picked before, and how their upload went; a text being written stays. */
+    private fun UploadUiState.withNothingPicked() = copy(
+        pickedFile = null,
+        uploadTotalSizeBytes = null,
+        queuedItems = emptyList(),
+        errorMessage = null,
+        uploadResult = null,
+        uploadedBytes = 0L
+    )
+
     fun onFileSelected(uri: Uri?, context: Context) {
         // A pick still being read is replaced by this one
         pickJob?.cancel()
         if (uri == null) {
-            _uiState.update {
-                it.copy(
-                    pickedFile = null,
-                    uploadTotalSizeBytes = null,
-                    queuedItems = emptyList(),
-                    errorMessage = null,
-                    uploadResult = null,
-                    uploadedBytes = 0L
-                )
-            }
+            _uiState.update { it.withNothingPicked() }
             return
         }
         val appContext = context.applicationContext
@@ -274,198 +172,6 @@ class UploadViewModel(
         }
     }
 
-    /** Reads the picked file's name, size and type, and what its preview shows. What can't be read is left out and told in its detailsError. */
-    private fun readPickedFile(uri: Uri, context: Context): PickedFile {
-        var newFileName: String? = null
-        var newFileSizeBytes: Long? = null
-        var newMimeType: String? = null
-        var newTextContent: String? = null
-        var newErrorMessage: String? = null
-
-        var newAudioDurationMillis: Long? = null
-        var newAudioBitrate: Int? = null
-        var newAudioArtist: String? = null
-        var newAudioAlbum: String? = null
-        var newAudioAlbumArt: ByteArray? = null
-
-        var newVideoThumbnail: ByteArray? = null
-        var newVideoDurationMillis: Long? = null
-
-        var newPdfPageCount: Int? = null
-        var newApkVersionName: String? = null
-        var newApkPackageName: String? = null
-        var newApkIcon: ByteArray? = null
-
-        try {
-            newMimeType = context.contentResolver.getType(uri)
-            // Either may be missing: an app's provider needn't give them
-            val info = readContentUriInfo(context, uri)
-            newFileName = info.displayName
-            newFileSizeBytes = info.sizeBytes
-
-            if (isTextFile(newFileName.orEmpty(), newMimeType)) {
-                try {
-                    context.contentResolver.openInputStream(uri)?.use { inputStream ->
-                        BufferedReader(InputStreamReader(inputStream)).use { reader ->
-                            val charBuffer = CharArray(TEXT_PREVIEW_MAX_LENGTH)
-                            val bytesRead = reader.read(charBuffer)
-                            if (bytesRead > 0) {
-                                newTextContent = String(charBuffer, 0, bytesRead)
-                            }
-                        }
-                    }
-                } catch (e: IOException) {
-                    Log.e(TAG, "Error reading text content for preview: ${e.message}", e)
-                    newErrorMessage = (newErrorMessage ?: "") + application.getString(R.string.upload_could_not_read_file_for)
-                }
-            }
-
-            if (newMimeType?.startsWith("audio/") == true) {
-                val retriever = MediaMetadataRetriever()
-                try {
-                    retriever.setDataSource(context, uri)
-                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()?.let {
-                        newAudioDurationMillis = it
-                    }
-                    retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toIntOrNull()?.let {
-                        newAudioBitrate = it
-                    }
-                    newAudioArtist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
-                    newAudioAlbum = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM)
-                    // Scaled down as it's read: the cover in the file is often a few MB, and each picked song would keep it whole
-                    newAudioAlbumArt = retriever.embeddedPicture?.let { runCatching { MediaCovers.scaled(it) }.getOrNull() }
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error extracting audio metadata: ${e.message}", e)
-                    newErrorMessage = (newErrorMessage ?: "") + application.getString(R.string.upload_could_not_retrieve_audio_metadata)
-                } finally {
-                    retriever.release()
-                }
-            }
-
-            if (newMimeType?.startsWith("video/") == true) {
-                val retriever = MediaMetadataRetriever()
-                try {
-                    retriever.setDataSource(context, uri)
-                    newVideoDurationMillis = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
-                    // A frame a second in, else the file's own cover picture, else the very first frame
-                    // Decoded at the thumbnail's size: a frame of a 4K video is some 33 MB as a full bitmap
-                    val bitmap = retriever.getScaledFrameAtTime(VIDEO_THUMBNAIL_TARGET_TIME_US, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, VIDEO_THUMBNAIL_PX, VIDEO_THUMBNAIL_PX)
-                        ?: retriever.primaryImage
-                        ?: retriever.getScaledFrameAtTime(0, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, VIDEO_THUMBNAIL_PX, VIDEO_THUMBNAIL_PX)
-                    bitmap?.let {
-                        val baos = ByteArrayOutputStream()
-                        it.compress(Bitmap.CompressFormat.JPEG, VIDEO_THUMBNAIL_QUALITY, baos)
-                        newVideoThumbnail = baos.toByteArray()
-                        it.recycle()
-                    }
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error extracting video metadata/thumbnail: ${e.message}", e)
-                    newErrorMessage = (newErrorMessage ?: "") + application.getString(R.string.upload_could_not_retrieve_video_metadata)
-                } finally {
-                    retriever.release()
-                }
-            }
-
-            if (newMimeType == "application/pdf") {
-                var pfd: ParcelFileDescriptor? = null
-                var renderer: PdfRenderer? = null
-                try {
-                    pfd = context.contentResolver.openFileDescriptor(uri, "r")
-                    pfd?.let {
-                        renderer = PdfRenderer(it)
-                        newPdfPageCount = renderer.pageCount
-                    }
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error getting PDF page count: ${e.message}", e)
-                    newErrorMessage = (newErrorMessage ?: "") + application.getString(R.string.upload_could_not_retrieve_pdf_details)
-                } finally {
-                    renderer?.close()
-                    pfd?.close()
-                }
-            }
-
-            if (newMimeType == "application/vnd.android.package-archive") {
-                var tempApkFile: File? = null
-                var descriptor: ParcelFileDescriptor? = null
-                try {
-                    // PackageManager needs a file path. A file opened from the URI has one of its own (/proc/self/fd/…),
-                    // so the APK (often hundreds of MB) needn't be copied; only one which isn't a real file (a stream
-                    // an app writes as it's read) is copied to the cache first
-                    val apkPath = if (uri.scheme == "content") {
-                        descriptor = context.contentResolver.openFileDescriptor(uri, "r")
-                        val opened = descriptor?.let { "/proc/self/fd/${it.fd}" }
-                        if (opened != null && runCatching { OsConstants.S_ISREG(Os.fstat(descriptor.fileDescriptor).st_mode) }.getOrDefault(false)) {
-                            opened
-                        } else {
-                            tempApkFile = File(context.cacheDir, "temp_apk_preview_${System.currentTimeMillis()}.apk")
-                            context.contentResolver.openInputStream(uri)?.use { input ->
-                                FileOutputStream(tempApkFile).use { output -> input.copyTo(output) }
-                            }
-                            tempApkFile.absolutePath
-                        }
-                    } else {
-                        uri.path // Already a file path
-                    }
-
-                    apkPath?.let {
-                        val pm = context.packageManager
-                        val packageInfo: PackageInfo? = pm.getPackageArchiveInfo(it, PackageManager.GET_META_DATA)
-                        if (packageInfo != null) {
-                            newApkVersionName = packageInfo.versionName
-                            newApkPackageName = packageInfo.packageName
-                            packageInfo.applicationInfo?.let { appInfo ->
-                                // Necessary for getApplicationIcon to work with an archive file
-                                appInfo.sourceDir = apkPath
-                                appInfo.publicSourceDir = apkPath
-                                // Most apps have an adaptive icon rather than a plain bitmap one: toBitmap draws either.
-                                // PNG keeps the transparency around the icon, which JPEG would fill with black.
-                                val bitmap = pm.getApplicationIcon(appInfo).toBitmap(APK_ICON_SIZE_PX, APK_ICON_SIZE_PX)
-                                val baos = ByteArrayOutputStream()
-                                bitmap.compress(Bitmap.CompressFormat.PNG, 100, baos)
-                                newApkIcon = baos.toByteArray()
-                            }
-                        } else {
-                            newErrorMessage = (newErrorMessage ?: "") + application.getString(R.string.upload_could_not_parse_apk_details)
-                        }
-                    }
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error extracting APK info: ${e.message}", e)
-                    newErrorMessage = (newErrorMessage ?: "") + application.getString(R.string.upload_could_not_retrieve_apk_details)
-                } finally {
-                    descriptor?.close()
-                    tempApkFile?.delete()
-                }
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error querying file details: ${e.message}", e)
-            newFileName = application.getString(R.string.upload_error_reading_file)
-            newFileSizeBytes = null
-            newMimeType = null
-            newErrorMessage = (newErrorMessage ?: "") + application.getString(R.string.upload_error_accessing_file_details)
-        }
-
-        // Each of the details is only read for its own type, so the others are still null here
-        return PickedFile(
-            uri = uri,
-            name = newFileName,
-            sizeBytes = newFileSizeBytes,
-            mimeType = newMimeType,
-            detailsError = newErrorMessage?.trim(),
-            textContent = newTextContent,
-            audioDurationMillis = newAudioDurationMillis,
-            audioBitrate = newAudioBitrate,
-            audioArtist = newAudioArtist,
-            audioAlbum = newAudioAlbum,
-            audioAlbumArt = newAudioAlbumArt,
-            videoThumbnail = newVideoThumbnail,
-            videoDurationMillis = newVideoDurationMillis,
-            pdfPageCount = newPdfPageCount,
-            apkVersionName = newApkVersionName,
-            apkPackageName = newApkPackageName,
-            apkIcon = newApkIcon
-        )
-    }
-
     fun onFilesSelected(uris: List<Uri>, context: Context) {
         if (uris.size <= 1) {
             onFileSelected(uris.firstOrNull(), context)
@@ -480,17 +186,7 @@ class UploadViewModel(
                 // In the order they'll go in, from the start, so it can be seen before uploading (see uploadQueuedItems)
                 if (appSettings.uploadInModifiedOrder.value) inModifiedOrder(picked) else picked
             }
-            _uiState.update {
-                it.copy(
-                    queuedItems = items,
-                    pickedFile = null,
-                    uploadTotalSizeBytes = null,
-                    textToUpload = "",
-                    errorMessage = null,
-                    uploadResult = null,
-                    uploadedBytes = 0L
-                )
-            }
+            _uiState.update { it.withNothingPicked().copy(queuedItems = items, textToUpload = "") }
         }
     }
 
@@ -508,7 +204,7 @@ class UploadViewModel(
 
     /**
      * Uploads [uris] right away as new files of the host: the Files screen's Upload (in its ⋮ menu), and files shared to
-     * the app sent there (see SharedUploadBar). Read and queued as picked files are, then sent as [upload] sends them;
+     * the app sent there (see DestinationBar). Read and queued as picked files are, then sent as [upload] sends them;
      * how it went is told on the snackbar rather than on the Upload screen, which isn't there. Not while an upload runs.
      */
     fun uploadNow(uris: List<Uri>, context: Context) {
@@ -516,17 +212,7 @@ class UploadViewModel(
         pickJob?.cancel()
         pickJob = viewModelScope.launch {
             val items = withContext(Dispatchers.IO) { uris.map { uri -> readUploadItem(uri, context) } }
-            _uiState.update {
-                it.copy(
-                    queuedItems = items,
-                    pickedFile = null,
-                    uploadTotalSizeBytes = null,
-                    textToUpload = "",
-                    errorMessage = null,
-                    uploadResult = null,
-                    uploadedBytes = 0L
-                )
-            }
+            _uiState.update { it.withNothingPicked().copy(queuedItems = items, textToUpload = "") }
             uploadQueuedItems(fromScreen = false)
         }
     }
@@ -548,15 +234,7 @@ class UploadViewModel(
     fun onTextToUploadChanged(newText: String) {
         if (newText.isNotBlank()) {
             _uiState.update {
-                it.copy(
-                    textToUpload = newText,
-                    queuedItems = emptyList(),
-                    pickedFile = null,
-                    uploadTotalSizeBytes = newText.toByteArray().size.toLong(),
-                    errorMessage = null,
-                    uploadResult = null,
-                    uploadedBytes = 0L
-                )
+                it.withNothingPicked().copy(textToUpload = newText, uploadTotalSizeBytes = newText.toByteArray().size.toLong())
             }
         } else {
              _uiState.update {
@@ -626,7 +304,7 @@ class UploadViewModel(
         val transferId = "upload-batch-${nextTransferNumber++}"
         val knownTotal = batchTotalBytes.takeIf { it > 0 }
         transfers.start(
-            TransferInfo(transferId, TransferKind.UPLOAD, if (batch.size == 1) batch.first().name else "${batch.size} files", totalBytes = knownTotal),
+            TransferInfo(transferId, TransferKind.UPLOAD, if (batch.size == 1) batch.first().name else application.resources.getQuantityString(R.plurals.common_files, batch.size, batch.size), totalBytes = knownTotal),
             onCancel = { cancelUpload() }
         )
 

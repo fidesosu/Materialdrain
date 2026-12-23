@@ -181,11 +181,13 @@ class MainActivity : FragmentActivity() {
         super.onStart()
         AppContainer.get(application).transferRegistry.appInForeground = true
         AppContainer.get(application).appLock.onStarted()
+        AppContainer.get(application).awayReset.onStarted()
     }
 
     override fun onStop() {
         AppContainer.get(application).transferRegistry.appInForeground = false
         AppContainer.get(application).appLock.onStopped()
+        AppContainer.get(application).awayReset.onStopped()
         super.onStop()
     }
 }

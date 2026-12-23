@@ -38,6 +38,9 @@ import kotlin.math.roundToInt
 /** A still picture is kept no bigger than this on its longest side: plenty to crop from, and the file stays small. */
 private const val STILL_MAX_PX = 1536
 
+/** Where the accounts' pictures are, in the app's files; in the backups too (see BackupStore). */
+internal const val ACCOUNT_PICTURES_FOLDER = "account_avatars"
+
 /** An animated picture is kept as it is, frames and all, up to this size; a bigger one is kept as its first frame. */
 private const val ANIMATED_MAX_BYTES = 16L * 1024 * 1024
 
@@ -79,7 +82,7 @@ internal data class AvatarPicture(val image: AvatarImage, val crop: AvatarCrop)
  * version (already a square PNG) is shown whole.
  */
 internal class AccountAvatarStore(context: Context) {
-    private val directory = File(context.applicationContext.filesDir, "account_avatars")
+    private val directory = File(context.applicationContext.filesDir, ACCOUNT_PICTURES_FOLDER)
     private val pendingDirectory = File(context.applicationContext.cacheDir, "account_avatar_pending")
     private val resolver = context.applicationContext.contentResolver
 

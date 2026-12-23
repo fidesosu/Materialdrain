@@ -128,7 +128,7 @@ private fun stretched(pulled: Float, limit: Float): Float =
 
 /**
  * With reduced animations, how far the compact player has to have grown out of the miniplayer before it hides it: by
- * then it has faded in over it (see AudioPlayerView). Otherwise the miniplayer turns into it, hidden from the start.
+ * then it has faded in over it (see SongPlayerSheet). Otherwise the miniplayer turns into it, hidden from the start.
  */
 internal const val COMPACT_OPAQUE_AT = 0.3f
 
@@ -154,7 +154,7 @@ fun BackgroundMiniPlayer(
     song: BackgroundSong?,
     visible: Boolean,
     aboveSystemBar: Boolean,
-    sheet: AudioPlayerSheetState,
+    sheet: SongPlayerSheetState,
     modifier: Modifier = Modifier,
     hiddenSongId: String? = null
 ) {
@@ -173,7 +173,7 @@ fun BackgroundMiniPlayer(
         val state = rememberPlayerUiState(player)
         val playing = state.playWhenReady && !state.isEnded
         val failed = state.error != null
-        // The compact player starts out as this card, in its place (see AudioPlayerView): this one steps aside under it
+        // The compact player starts out as this card, in its place (see SongPlayerSheet): this one steps aside under it
         val compactPlayer = settings.compactPlayer
         MiniPlayer(
             title = current.title,
@@ -256,7 +256,7 @@ fun MiniPlayer(
     artist: String?,
     art: Any?,
     progress: () -> Float,
-    sheet: AudioPlayerSheetState,
+    sheet: SongPlayerSheetState,
     modifier: Modifier = Modifier,
     /** Which song it shows, so a skip can wait for the next one to be there before the card takes its place */
     songKey: Any? = title,
@@ -307,7 +307,7 @@ fun MiniPlayer(
         modifier = modifier
             .fillMaxWidth()
             .padding(start = 8.dp, end = 8.dp, bottom = 8.dp)
-            // Where it is on the screen, for the compact player to grow out of (see AudioPlayerView)
+            // Where it is on the screen, for the compact player to grow out of (see SongPlayerSheet)
             .onGloballyPositioned { sheet.miniBounds = it.boundsInRoot() }
     ) {
     // The song it would go to, beside it on the side it's pulled away from
@@ -499,7 +499,7 @@ data class MiniSong(val title: String?, val artist: String?, val art: Any?)
 /**
  * The cover, the title and the artist of the miniplayer, then [controls] at the end. With [sheet] (the miniplayer's own
  * row, not the song peeking in beside it), where the cover, the text and the controls are goes to it, for the compact
- * player to grow its own out of them (see AudioPlayerSheetState.miniParts).
+ * player to grow its own out of them (see SongPlayerSheetState.miniParts).
  */
 @Composable
 internal fun MiniPlayerRow(
@@ -507,7 +507,7 @@ internal fun MiniPlayerRow(
     title: String?,
     artist: String?,
     controls: @Composable RowScope.() -> Unit = {},
-    sheet: AudioPlayerSheetState? = null
+    sheet: SongPlayerSheetState? = null
 ) {
     fun Modifier.part(part: MorphPart) = if (sheet == null) this else onGloballyPositioned { sheet.miniParts[part] = it }
     Row(
@@ -530,7 +530,7 @@ internal fun MiniPlayButton(playing: Boolean, buffering: Boolean, failed: Boolea
     IconButton(onClick = onClick) { MiniPlayGlyph(playing, buffering, failed) }
 }
 
-/** What [MiniPlayButton] shows; the compact player growing out of the miniplayer draws it too, fading out (see AudioPlayerView). */
+/** What [MiniPlayButton] shows; the compact player growing out of the miniplayer draws it too, fading out (see SongPlayerSheet). */
 @Composable
 internal fun MiniPlayGlyph(playing: Boolean, buffering: Boolean, failed: Boolean) {
     when {
@@ -562,7 +562,12 @@ internal fun rememberCoverAccent(art: Any?, enabled: Boolean): Color? {
     // Known at once when it was read before (the miniplayer's, for the player that grows out of it)
     var accent by remember(art, enabled) { mutableStateOf(if (enabled && key != null) AccentCache.get(key) else null) }
     LaunchedEffect(art, enabled) {
-        if (!enabled || art == null || key == null || AccentCache.has(key)) return@LaunchedEffect
+        if (!enabled || art == null || key == null) return@LaunchedEffect
+        // Read by another player since this one was made, which had none to show then
+        if (AccentCache.has(key)) {
+            accent = AccentCache.get(key)
+            return@LaunchedEffect
+        }
         accent = withContext(Dispatchers.Default) {
             runCatching {
                 val bitmap = when (art) {
@@ -678,7 +683,7 @@ internal fun MiniCover(
 @Composable
 private fun MiniPlayerPreview() {
     PreviewTheme {
-        val sheet = rememberAudioPlayerSheetState()
+        val sheet = rememberSongPlayerSheetState()
         Column {
             MiniPlayer(title = "A Song", artist = "Some Artist", art = null, progress = { 0.35f }, sheet = sheet) {
                 MiniPlayButton(playing = false, buffering = false, failed = false, onClick = {})

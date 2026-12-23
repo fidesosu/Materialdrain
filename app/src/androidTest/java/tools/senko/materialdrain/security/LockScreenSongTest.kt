@@ -32,14 +32,14 @@ class LockScreenSongTest {
     fun tearDown() {
         app.unlockDevice()
         app.settings.setBiometricLock(false)
-        app.settings.setBackgroundAudio(false)
+        app.settings.backgroundAudio.set(false)
         app.reset()
         Screenshots.shell("locksettings clear --old $PIN")
     }
 
     /** Plays Night drive in the background, turns the app lock on or off, and shows the device's lock screen. */
     private fun playThenLockTheDevice(appLock: Boolean, picture: String) {
-        app.start { setBackgroundAudio(true) }
+        app.start { backgroundAudio.set(true) }
         app.openFolder("Music")
         app.playSong("Night drive.mp3")
         app.settings.setBiometricLock(appLock)

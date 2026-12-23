@@ -2,6 +2,7 @@ package tools.senko.materialdrain.screenshots
 
 import android.app.Application
 import android.app.KeyguardManager
+import android.view.accessibility.AccessibilityWindowInfo
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.platform.app.InstrumentationRegistry
@@ -87,20 +88,34 @@ class AppDriver {
 
     /** Back to how a new install starts, for the next test: the tests share the app (and its settings). */
     fun reset() {
+        closeKeyboard()
         scenario?.close()
         scenario = null
         with(settings) {
-            setGridView(false)
-            setCompactRows(false)
-            setGestureNavigation(false)
-            setStartScreen(null)
+            gridView.set(false)
+            compactRows.set(false)
+            gestureNavigation.set(false)
+            startScreen.set(null)
             setBiometricLock(false)
-            setBlockScreenshots(false)
+            blockScreenshots.set(false)
             setThemeMode(ThemeMode.LIGHT)
             openedFile = null
             openedList = null
         }
         Screenshots.leaveDemoMode()
+    }
+
+    /**
+     * Closes the keyboard if a test ends with it open. Android 16 otherwise keeps the keyboard's own back handler for the
+     * app's next start, where it takes the first press of Back.
+     */
+    private fun closeKeyboard() {
+        fun open() = InstrumentationRegistry.getInstrumentation().uiAutomation.windows
+            .any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+        if (scenario == null || !open()) return
+        device.pressBack()
+        val deadline = System.currentTimeMillis() + 3_000
+        while (open() && System.currentTimeMillis() < deadline) Thread.sleep(100)
     }
 
     // ---- Steps ----
@@ -130,6 +145,16 @@ class AppDriver {
 
     /** Whether [selector] shows within [timeoutMs]. */
     fun shows(selector: BySelector, timeoutMs: Long = 3_000): Boolean = device.wait(Until.hasObject(selector), timeoutMs)
+
+    /** Taps [text] in a page longer than the screen, scrolled down to where it shows. */
+    fun scrollAndTap(text: String) {
+        repeat(5) {
+            if (device.hasObject(By.text(text))) return tap(text)
+            device.swipe(device.displayWidth / 2, device.displayHeight * 2 / 3, device.displayWidth / 2, device.displayHeight / 3, 30)
+            device.waitForIdle()
+        }
+        tap(text)
+    }
 
     /** Taps [selector], found again when the app redrew it between finding and tapping. */
     fun tap(selector: BySelector, what: String) {

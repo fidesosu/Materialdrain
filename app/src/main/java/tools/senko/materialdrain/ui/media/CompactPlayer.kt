@@ -86,11 +86,11 @@ private val CompactShadow = 6.dp
 
 /**
  * The miniplayer turning into the compact player: where the parts they share ([MorphPart]) are in the compact player
- * ([parts], in the coordinates of its content, [root]) and in the miniplayer (AudioPlayerSheetState.miniParts), for each
+ * ([parts], in the coordinates of its content, [root]) and in the miniplayer (SongPlayerSheetState.miniParts), for each
  * to go from the miniplayer's place and size to its own as the sheet opens (see [morphs]). All of it is read as it's
  * drawn, so nothing is composed again for it.
  */
-internal class CompactMorph(val sheet: AudioPlayerSheetState) {
+internal class CompactMorph(val sheet: SongPlayerSheetState) {
     private var root: LayoutCoordinates? = null
     private val parts = HashMap<MorphPart, LayoutCoordinates>()
 
@@ -182,18 +182,18 @@ private fun Modifier.morphRest(morph: CompactMorph?): Modifier =
     if (morph == null) this else graphicsLayer { alpha = ((morph.progress - COMPACT_REST_FROM) / (1f - COMPACT_REST_FROM)).coerceIn(0f, 1f) }
 
 /**
- * The compact player: a card where the miniplayer is (its place told by the miniplayer, see AudioPlayerSheetState), which
+ * The compact player: a card where the miniplayer is (its place told by the miniplayer, see SongPlayerSheetState), which
  * grows up out of it with the sheet's progress. The miniplayer turns into it: the card starts out as the miniplayer, its
  * cover and title going from the miniplayer's places to their own (see [CompactMorph]), its play button fading out where
  * it was (see [MiniPlayLeaving]) while the rest fades in. Opened where there's no miniplayer (from the song's own card),
  * or with reduced animations, the card fades in over the miniplayer's place instead, then the player on it. The page above is dimmed; a tap there closes it.
  *
- * Pulled up once open, the card grows on to the whole screen (see AudioPlayerSheetState.expansion), its corners going
+ * Pulled up once open, the card grows on to the whole screen (see SongPlayerSheetState.expansion), its corners going
  * square, while the player over the whole screen fades in on it in place of its own content, the covers with the rest:
  * the two players are laid out too differently for one cover to go from the one's place to the other's well.
  */
 @Composable
-internal fun CompactPlayerSheet(sheet: AudioPlayerSheetState, song: BackgroundSong) {
+internal fun CompactPlayerSheet(sheet: SongPlayerSheetState, song: BackgroundSong) {
     val density = LocalDensity.current
     val shown = sheet.progress.value
     val bounds = sheet.miniBounds
@@ -202,11 +202,11 @@ internal fun CompactPlayerSheet(sheet: AudioPlayerSheetState, song: BackgroundSo
     var fullHeight by remember { mutableIntStateOf(0) }
     val reduceMotion = LocalReduceMotion.current
     val morph = remember(sheet) { CompactMorph(sheet) }.takeIf { bounds != null && !reduceMotion }
-    // Growing into the player over the whole screen (see AudioPlayerSheetState.expansion): how far, and whether the
+    // Growing into the player over the whole screen (see SongPlayerSheetState.expansion): how far, and whether the
     // player over the whole screen is to be made at all, under the card
     val grown = sheet.expansion.value
     val growing = sheet.expanded
-    // One for all of it; kept ready while closed (see AudioPlayerView), when it doesn't ask the player where the song is
+    // One for all of it; kept ready while closed (see SongPlayerSheet), when it doesn't ask the player where the song is
     val state = rememberPlayerUiState(song.player, polling = sheet.visible)
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val margin = with(density) { 8.dp.roundToPx() }

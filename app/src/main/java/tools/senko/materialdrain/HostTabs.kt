@@ -3,6 +3,8 @@ package tools.senko.materialdrain
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import tools.senko.materialdrain.provider.PIXELDRAIN_PROVIDER_ID
+import tools.senko.materialdrain.provider.ProviderConfigStore
+import tools.senko.materialdrain.provider.ProviderRegistry
 import tools.senko.materialdrain.provider.api.ProviderCapability
 import tools.senko.materialdrain.provider.api.ProviderConfig
 import tools.senko.materialdrain.provider.api.resolveScreens
@@ -28,35 +30,26 @@ internal class HostTabs(val tabs: List<Tab>, val config: ProviderConfig?) {
  * out again when a config changes ([configChanges], see ProviderConfigStore.changes).
  */
 @Composable
-internal fun rememberHostTabs(appContainer: AppContainer, activeHostId: String, configChanges: Int): HostTabs {
-    val activeCapabilities = remember(configChanges) {
-        appContainer.providerRegistry.resolve(appContainer.providerConfigStore.activeProviderId.value).capabilities
-    }
+internal fun rememberHostTabs(appContainer: AppContainer, activeHostId: String, configChanges: Int): HostTabs =
+    remember(activeHostId, configChanges) { hostTabsOf(appContainer.providerRegistry, appContainer.providerConfigStore, activeHostId) }
+
+/** The tabs of the host [hostId], which need not be the active one (see GlobalSearch). */
+internal fun hostTabsOf(registry: ProviderRegistry, configStore: ProviderConfigStore, hostId: String): HostTabs {
+    val capabilities = registry.resolve(hostId).capabilities
     // The built-in Pixeldrain host isn't config-driven, so it keeps today's capability-based navigation. Every other
     // host is a config, whose "screens" field picks what shows for it (or, left out, everything the host can back)
-    val activeConfig = remember(configChanges) {
-        if (activeHostId == PIXELDRAIN_PROVIDER_ID) {
-            null
-        } else {
-            appContainer.providerConfigStore.providers.value.firstOrNull { it.id == activeHostId }?.config
-        }
-    }
+    val config = if (hostId == PIXELDRAIN_PROVIDER_ID) null else configStore.get(hostId)?.config
     // The config's screens in its own order, so a config can put them in whichever order makes sense for that host
-    // (the tabs follow it), without those the host can't back (see resolveScreens)
-    val configScreens = remember(activeCapabilities, activeConfig) {
-        activeConfig?.let { resolveScreens(it.screens, activeCapabilities) }
+    // (the tabs follow it), without those the host can't back (see resolveScreens). Each tab has its entry in the config,
+    // for its own name, root and the actions it takes away (see ScreenConfig). Not config-driven (the built-in Pixeldrain)
+    // means one tab of each kind the host can back, with nothing taken away
+    val tabs = config?.let { resolveScreens(it.screens, capabilities) }?.map { Tab(it.screen.toScreen(), it) } ?: buildList {
+        if (ProviderCapability.ENUMERATE in capabilities) add(Tab(Screen.Files))
+        if (ProviderCapability.LISTS in capabilities) add(Tab(Screen.Lists))
+        if (ProviderCapability.BROWSE in capabilities) add(Tab(Screen.Filesystem))
     }
-    // Each tab with its entry in the config, for its own name, root and the actions it takes away (see ScreenConfig). Not
-    // config-driven (the built-in Pixeldrain) means one tab of each kind the host can back, with nothing taken away
-    return remember(activeCapabilities, configScreens, activeConfig) {
-        val tabs = configScreens?.map { Tab(it.screen.toScreen(), it) } ?: buildList {
-            if (ProviderCapability.ENUMERATE in activeCapabilities) add(Tab(Screen.Files))
-            if (ProviderCapability.LISTS in activeCapabilities) add(Tab(Screen.Lists))
-            if (ProviderCapability.BROWSE in activeCapabilities) add(Tab(Screen.Filesystem))
-        }
-        // The Upload tab only on a host with nowhere else to upload to: the Files and Filesystem screens upload from their
-        // ⋮ menu, and take shared files (see SharedUploadBar)
-        val uploadsElsewhere = tabs.any { it.screen == Screen.Files || it.screen == Screen.Filesystem }
-        HostTabs(tabs.filter { it.screen != Screen.Upload || !uploadsElsewhere }, activeConfig)
-    }
+    // The Upload tab only on a host with nowhere else to upload to: the Files and Filesystem screens upload from their
+    // ⋮ menu, and take shared files (see DestinationBar)
+    val uploadsElsewhere = tabs.any { it.screen == Screen.Files || it.screen == Screen.Filesystem }
+    return HostTabs(tabs.filter { it.screen != Screen.Upload || !uploadsElsewhere }, config)
 }

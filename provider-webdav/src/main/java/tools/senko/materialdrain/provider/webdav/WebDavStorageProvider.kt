@@ -1,5 +1,10 @@
 package tools.senko.materialdrain.provider.webdav
 
+import tools.senko.materialdrain.provider.api.reachingHost
+import tools.senko.materialdrain.provider.api.map
+import tools.senko.materialdrain.provider.api.HttpResult
+import tools.senko.materialdrain.provider.api.pathBreadcrumb
+import tools.senko.materialdrain.provider.api.foldersFirstByName
 import tools.senko.materialdrain.provider.api.ErrorCodes
 import android.content.Context
 import android.net.Uri
@@ -22,6 +27,8 @@ import tools.senko.materialdrain.provider.api.StorageProvider
 import tools.senko.materialdrain.provider.api.StorageRef
 import tools.senko.materialdrain.provider.api.WebDavConfig
 import java.io.OutputStream
+
+private const val BAD_ADDRESS = "The base URL couldn't be resolved."
 
 /**
  * Nextcloud / ownCloud / TrueNAS WebDAV share, browsed hierarchically under [WebDavConfig.rootPath] -
@@ -67,24 +74,20 @@ class WebDavStorageProvider(
         override suspend fun list(path: String): ApiResponse<StorageListing> {
             val normalizedPath = path.trim('/')
             val baseUrl = effectiveBaseUrl()
-            val result = try {
-                client.propfind(baseUrl, normalizedPath, depth = 1, resolveAuth())
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                return ApiResponse.Error(networkError(e))
-            } ?: return ApiResponse.Error(badEndpoint())
-            if (!result.isSuccessful) return ApiResponse.Error(statusError(result))
+            val result = when (val answer = sending { client.propfind(baseUrl, normalizedPath, depth = 1, resolveAuth()) }) {
+                is ApiResponse.Success -> answer.data
+                is ApiResponse.Error -> return answer
+            }
             val entries = WebDavXml.parseMultistatus(result.bodyText)
-            val selfUrl = client.resolveUrl(baseUrl, normalizedPath) ?: return ApiResponse.Error(badEndpoint())
+            val selfUrl = client.resolveUrl(baseUrl, normalizedPath) ?: return ApiResponse.Error(ProviderError("bad_endpoint", BAD_ADDRESS))
             val selfPath = selfUrl.encodedPath.trimEnd('/')
             val children = entries
                 .filter { hrefPath(it.href) != selfPath }
                 .map { toStorageNode(it, normalizedPath) }
-                .sortedWith(compareBy<StorageNode> { !it.isDirectory }.thenBy { it.name.lowercase() })
+                .sortedWith(foldersFirstByName)
             return ApiResponse.Success(
                 StorageListing(
-                    breadcrumb = breadcrumbFor(normalizedPath),
+                    breadcrumb = pathBreadcrumb(normalizedPath),
                     children = children,
                     canWrite = ProviderCapability.UPLOAD in capabilities,
                     canDelete = ProviderCapability.DELETE in capabilities
@@ -102,32 +105,15 @@ class WebDavStorageProvider(
             val normalizedPath = path.trim('/')
             val baseUrl = effectiveBaseUrl()
             if (makeParents) ensureDirectoryChain(baseUrl, normalizedPath.substringBeforeLast('/', ""))
-            val result = try {
-                client.put(baseUrl, normalizedPath, fileUri, context, resolveAuth(), onProgress)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                return ApiResponse.Error(networkError(e))
-            } ?: return ApiResponse.Error(badEndpoint())
-            if (!result.isSuccessful) return ApiResponse.Error(statusError(result))
-            return ApiResponse.Success(
-                StorageNode(ref = StorageRef(path = normalizedPath), name = normalizedPath.substringAfterLast('/'), isDirectory = false)
-            )
+            return sending { client.put(baseUrl, normalizedPath, fileUri, context, resolveAuth(), onProgress) }
+                .map { StorageNode(ref = StorageRef(path = normalizedPath), name = normalizedPath.substringAfterLast('/'), isDirectory = false) }
         }
 
         override suspend fun download(path: String, outputStream: OutputStream, onProgress: (read: Long, total: Long?) -> Unit): ApiResponse<Long> {
-            val normalizedPath = path.trim('/')
-            val baseUrl = effectiveBaseUrl()
-            var totalCopied = 0L
-            val code = try {
-                client.get(baseUrl, normalizedPath, resolveAuth(), outputStream) { read, total -> totalCopied = read; onProgress(read, total) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                return ApiResponse.Error(networkError(e))
-            } ?: return ApiResponse.Error(badEndpoint())
-            return if (code in 200..299) ApiResponse.Success(totalCopied)
-            else ApiResponse.Error(ProviderError("download_failed_status_$code", "Download failed: HTTP $code"))
+            return when (val answer = reachingHost(BAD_ADDRESS) { client.get(effectiveBaseUrl(), path.trim('/'), resolveAuth(), outputStream, onProgress) }) {
+                is ApiResponse.Success -> answer.data.toApiResponse()
+                is ApiResponse.Error -> answer
+            }
         }
 
         override suspend fun createDirectory(path: String, makeParents: Boolean): ApiResponse<Unit> {
@@ -135,18 +121,7 @@ class WebDavStorageProvider(
             if (normalizedPath.isEmpty()) return ApiResponse.Error(ProviderError("invalid_path", "A folder needs a name."))
             val baseUrl = effectiveBaseUrl()
             if (makeParents) ensureDirectoryChain(baseUrl, normalizedPath.substringBeforeLast('/', ""))
-            val result = try {
-                client.mkcol(baseUrl, normalizedPath, resolveAuth())
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                return ApiResponse.Error(networkError(e))
-            } ?: return ApiResponse.Error(badEndpoint())
-            return when {
-                result.isSuccessful -> ApiResponse.Success(Unit)
-                result.code == 405 -> ApiResponse.Error(ProviderError(ErrorCodes.ALREADY_EXISTS, "A folder with this name already exists."))
-                else -> ApiResponse.Error(statusError(result))
-            }
+            return sending(taken = 405 to "A folder with this name already exists.") { client.mkcol(baseUrl, normalizedPath, resolveAuth()) }.map { }
         }
 
         override suspend fun rename(path: String, targetPath: String, makeParents: Boolean): ApiResponse<StorageNode> {
@@ -154,19 +129,11 @@ class WebDavStorageProvider(
             val normalizedTarget = targetPath.trim('/')
             val baseUrl = effectiveBaseUrl()
             if (makeParents) ensureDirectoryChain(baseUrl, normalizedTarget.substringBeforeLast('/', ""))
-            val result = try {
-                client.move(baseUrl, normalizedPath, normalizedTarget, resolveAuth())
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                return ApiResponse.Error(networkError(e))
-            } ?: return ApiResponse.Error(badEndpoint())
-            if (!result.isSuccessful) return ApiResponse.Error(statusError(result))
-            return ApiResponse.Success(
+            // The name is taken (412): the move asks the server not to replace anything (Overwrite: F)
+            return sending(taken = 412 to "An item with this name already exists.") { client.move(baseUrl, normalizedPath, normalizedTarget, resolveAuth()) }
                 // The caller already knows whether this was a file or a folder; this result is only used for
                 // success/failure, the listing is re-fetched for display afterward.
-                StorageNode(ref = StorageRef(path = normalizedTarget), name = normalizedTarget.substringAfterLast('/'), isDirectory = false)
-            )
+                .map { StorageNode(ref = StorageRef(path = normalizedTarget), name = normalizedTarget.substringAfterLast('/'), isDirectory = false) }
         }
 
         override suspend fun delete(path: String, recursive: Boolean): ApiResponse<Unit> {
@@ -181,14 +148,7 @@ class WebDavStorageProvider(
                     return ApiResponse.Error(ProviderError(ErrorCodes.DIRECTORY_NOT_EMPTY, "The folder is not empty."))
                 }
             }
-            val result = try {
-                client.delete(baseUrl, normalizedPath, resolveAuth())
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                return ApiResponse.Error(networkError(e))
-            } ?: return ApiResponse.Error(badEndpoint())
-            return if (result.isSuccessful) ApiResponse.Success(Unit) else ApiResponse.Error(statusError(result))
+            return sending { client.delete(baseUrl, normalizedPath, resolveAuth()) }.map { }
         }
     }
 
@@ -258,6 +218,17 @@ class WebDavStorageProvider(
 
     // --- Helpers ---
 
+    /**
+     * Sends one request: an error for a share which can't be reached or refuses it. [taken] is the status the server
+     * answers with when the name is already in use, and what to say then.
+     */
+    private suspend fun sending(taken: Pair<Int, String>? = null, request: suspend () -> HttpResult?): ApiResponse<HttpResult> {
+        val answer = reachingHost(BAD_ADDRESS) { request() }
+        if (answer !is ApiResponse.Success || answer.data.isSuccessful) return answer
+        if (answer.data.code == taken?.first) return ApiResponse.Error(ProviderError(ErrorCodes.ALREADY_EXISTS, taken.second))
+        return ApiResponse.Error(statusError(answer.data))
+    }
+
     private suspend fun ensureDirectoryChain(baseUrl: String, parentPath: String) {
         if (parentPath.isEmpty()) return
         val auth = resolveAuth()
@@ -287,15 +258,6 @@ class WebDavStorageProvider(
         )
     }
 
-    private fun breadcrumbFor(path: String): List<StorageNode> {
-        if (path.isEmpty()) return emptyList()
-        var built = ""
-        return path.split('/').map { segment ->
-            built = if (built.isEmpty()) segment else "$built/$segment"
-            StorageNode(ref = StorageRef(path = built), name = segment, isDirectory = true)
-        }
-    }
-
     /** The path portion of an href, whether the server sent it absolute or relative; trailing slash trimmed. */
     private fun hrefPath(href: String): String {
         val path = if (href.startsWith("http://") || href.startsWith("https://")) href.toHttpUrlOrNull()?.encodedPath ?: href else href
@@ -308,10 +270,6 @@ class WebDavStorageProvider(
         segment
     }
 
-    private fun statusError(result: WebDavResult): ProviderError =
+    private fun statusError(result: HttpResult): ProviderError =
         ProviderError(code = "http_${result.code}", message = "Request failed: HTTP ${result.code}", httpStatus = result.code)
-
-    private fun networkError(e: Exception): ProviderError = ProviderError(ErrorCodes.NETWORK_ERROR, e.message ?: "Couldn't reach the server.")
-
-    private fun badEndpoint(): ProviderError = ProviderError("bad_endpoint", "The base URL couldn't be resolved.")
 }

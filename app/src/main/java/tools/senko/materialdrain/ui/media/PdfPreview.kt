@@ -72,7 +72,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import tools.senko.materialdrain.files.PdfPreviewState
+import tools.senko.materialdrain.files.FileCopyState
 import tools.senko.materialdrain.util.formatSize
 import java.io.File
 import kotlin.math.roundToInt
@@ -104,8 +104,8 @@ private interface PdfPages {
 }
 
 /**
- * A PDF opened with Android's own [PdfRenderer] (which needs the whole file on the device, see FileInfoViewModel's
- * fetchPdfPreview). It draws one page at a time, so [render] waits its turn; the sizes of the pages are read once when
+ * A PDF opened with Android's own [PdfRenderer] (which needs the whole file on the device, see
+ * FilePreviewLoader.loadPdf). It draws one page at a time, so [render] waits its turn; the sizes of the pages are read once when
  * it's opened, so the pages take their place before they're drawn.
  */
 private class PdfDocument(file: File) : PdfPages {
@@ -172,7 +172,6 @@ private sealed interface OpenedPdf {
     data object Gone : OpenedPdf
 }
 
-private const val UNREADABLE_PDF = "This PDF can't be shown: it's damaged, or locked with a password."
 
 /** [file] opened for as long as the caller is shown, and closed when it leaves. */
 @Composable
@@ -232,7 +231,7 @@ private fun PdfPage(document: PdfPages, index: Int, widthPx: Int, modifier: Modi
  * for a tap on [onLoad], which also loads it again when its copy left the cache.
  */
 @Composable
-fun InlinePdfPreview(state: PdfPreviewState, outerPadding: PaddingValues, onLoad: () -> Unit, onFullScreen: (File) -> Unit) {
+fun InlinePdfPreview(state: FileCopyState, outerPadding: PaddingValues, onLoad: () -> Unit, onFullScreen: (File) -> Unit) {
     val reload = rememberReloadOnce()
     Card(
         modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f).padding(outerPadding),
@@ -242,35 +241,35 @@ fun InlinePdfPreview(state: PdfPreviewState, outerPadding: PaddingValues, onLoad
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .then(if (state is PdfPreviewState.Large) Modifier.clickable(onClickLabel = "Load the PDF", onClick = onLoad) else Modifier),
+                .then(if (state is FileCopyState.Large) Modifier.clickable(onClickLabel = stringResource(R.string.media_load_the_pdf), onClick = onLoad) else Modifier),
             contentAlignment = Alignment.Center
         ) {
             val bottomBar = Modifier.align(Alignment.BottomCenter).fillMaxWidth()
             when (state) {
-                is PdfPreviewState.Large -> PdfMessage("Tap to load the PDF · About ${formatSize(state.totalBytes)}")
-                is PdfPreviewState.Loading -> {
+                is FileCopyState.Large -> PdfMessage(stringResource(R.string.media_tap_to_load_the_pdf, formatSize(state.totalBytes)))
+                is FileCopyState.Loading -> {
                     val total = state.totalBytes?.takeIf { it > 0 }
-                    PdfMessage("Loading the PDF · ${formatSize(state.loadedBytes)}" + total?.let { " of ${formatSize(it)}" }.orEmpty())
+                    PdfMessage(loadingPdfText(state.loadedBytes, total))
                     if (total != null) {
                         LinearProgressIndicator(progress = { (state.loadedBytes.toFloat() / total).coerceIn(0f, 1f) }, modifier = bottomBar)
                     } else {
                         LinearProgressIndicator(modifier = bottomBar)
                     }
                 }
-                is PdfPreviewState.Failed -> PdfMessage(state.message)
-                is PdfPreviewState.Ready -> when (val opened = rememberPdf(state.file)) {
+                is FileCopyState.Failed -> PdfMessage(state.message)
+                is FileCopyState.Ready -> when (val opened = rememberPdf(state.file)) {
                     OpenedPdf.Opening -> LinearProgressIndicator(modifier = bottomBar)
                     OpenedPdf.Gone -> if (reload.used) {
-                        PdfMessage(PDF_GONE)
+                        PdfMessage(stringResource(R.string.media_pdf_gone))
                     } else {
                         LinearProgressIndicator(modifier = bottomBar)
                         LaunchedEffect(Unit) { reload.use(onLoad) }
                     }
-                    OpenedPdf.Unreadable -> PdfMessage(UNREADABLE_PDF)
+                    OpenedPdf.Unreadable -> PdfMessage(stringResource(R.string.media_pdf_unreadable))
                     is OpenedPdf.Open -> {
                         val pages = opened.document.pageRatios.size
                         if (pages == 0) {
-                            PdfMessage("This PDF has no pages.")
+                            PdfMessage(stringResource(R.string.media_pdf_has_no_pages))
                         } else {
                             BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                                 val widthPx = with(LocalDensity.current) { maxWidth.roundToPx() }
@@ -296,8 +295,6 @@ fun InlinePdfPreview(state: PdfPreviewState, outerPadding: PaddingValues, onLoad
     }
 }
 
-/** Said of a PDF whose copy left the cache again right after it was loaded again (see [ReloadOnce]). */
-private const val PDF_GONE = "The PDF couldn't be saved. Open it again."
 
 /**
  * Loads a PDF again whose copy left the cache, but only once: if the copy is gone again at once (the cache full, the
@@ -342,42 +339,42 @@ private fun PdfMessage(text: String) {
  * sideways while zoomed. Zooming lays the pages out wider rather than stretching them, so scrolling keeps up with the
  * finger and the pages are drawn again, sharp, at their new size.
  *
- * Until it's [PdfPreviewState.Ready] it says how far it has loaded into the app, or why it can't be shown. A big one is
+ * Until it's [FileCopyState.Ready] it says how far it has loaded into the app, or why it can't be shown. A big one is
  * loaded at once ([onLoad]), unlike in the details: being opened (or swiped to) here is asking for it. So is one whose
  * copy has left the cache.
  */
 @Composable
-fun PdfFullscreenContent(state: PdfPreviewState?, title: String, onBack: () -> Unit, onLoad: () -> Unit) {
+fun PdfFullscreenContent(state: FileCopyState?, title: String, onBack: () -> Unit, onLoad: () -> Unit) {
     val reload = rememberReloadOnce()
     Box(modifier = Modifier.fillMaxSize().background(Color(0xFF202124))) {
         val top = Modifier.align(Alignment.TopCenter).windowInsetsPadding(WindowInsets.safeDrawing).fillMaxWidth()
         when (state) {
             null -> LinearProgressIndicator(modifier = top)
-            is PdfPreviewState.Large -> {
+            is FileCopyState.Large -> {
                 FullscreenPdfMessage(stringResource(R.string.media_loading_the_pdf_about, formatSize(state.totalBytes)))
                 LinearProgressIndicator(modifier = top)
                 LaunchedEffect(Unit) { onLoad() }
             }
-            is PdfPreviewState.Loading -> {
+            is FileCopyState.Loading -> {
                 val total = state.totalBytes?.takeIf { it > 0 }
-                FullscreenPdfMessage(stringResource(R.string.media_loading_the_pdf, formatSize(state.loadedBytes)) + total?.let { " of ${formatSize(it)}" }.orEmpty())
+                FullscreenPdfMessage(loadingPdfText(state.loadedBytes, total))
                 if (total != null) {
                     LinearProgressIndicator(progress = { (state.loadedBytes.toFloat() / total).coerceIn(0f, 1f) }, modifier = top)
                 } else {
                     LinearProgressIndicator(modifier = top)
                 }
             }
-            is PdfPreviewState.Failed -> FullscreenPdfMessage(state.message)
-            is PdfPreviewState.Ready -> when (val opened = rememberPdf(state.file)) {
+            is FileCopyState.Failed -> FullscreenPdfMessage(state.message)
+            is FileCopyState.Ready -> when (val opened = rememberPdf(state.file)) {
                 OpenedPdf.Opening -> LinearProgressIndicator(modifier = top)
                 // Its copy left the cache: loaded again, once
                 OpenedPdf.Gone -> if (reload.used) {
-                    FullscreenPdfMessage(PDF_GONE)
+                    FullscreenPdfMessage(stringResource(R.string.media_pdf_gone))
                 } else {
                     LinearProgressIndicator(modifier = top)
                     LaunchedEffect(Unit) { reload.use(onLoad) }
                 }
-                OpenedPdf.Unreadable -> FullscreenPdfMessage(UNREADABLE_PDF)
+                OpenedPdf.Unreadable -> FullscreenPdfMessage(stringResource(R.string.media_pdf_unreadable))
                 is OpenedPdf.Open -> ZoomablePages(opened.document)
             }
         }
@@ -502,6 +499,12 @@ private fun PdfBarSlot(modifier: Modifier, content: @Composable () -> Unit) {
     }
 }
 
+/** How much of the PDF is loaded, of its size when that's known. */
+@Composable
+private fun loadingPdfText(loadedBytes: Long, totalBytes: Long?): String =
+    if (totalBytes != null) stringResource(R.string.media_loading_the_pdf_of, formatSize(loadedBytes), formatSize(totalBytes))
+    else stringResource(R.string.media_loading_the_pdf, formatSize(loadedBytes))
+
 // ---- Previews ----
 
 /**
@@ -543,10 +546,10 @@ private fun InlinePdfPreviewPreview() {
     PreviewTheme(padding = 16.dp) {
         val padding = PaddingValues(vertical = 4.dp)
         Column {
-            InlinePdfPreview(PdfPreviewState.Ready(File("sample.pdf")), padding, onLoad = {}, onFullScreen = {})
-            InlinePdfPreview(PdfPreviewState.Large(24_117_248), padding, onLoad = {}, onFullScreen = {})
-            InlinePdfPreview(PdfPreviewState.Loading(6_291_456, 24_117_248), padding, onLoad = {}, onFullScreen = {})
-            InlinePdfPreview(PdfPreviewState.Failed(UNREADABLE_PDF), padding, onLoad = {}, onFullScreen = {})
+            InlinePdfPreview(FileCopyState.Ready(File("sample.pdf")), padding, onLoad = {}, onFullScreen = {})
+            InlinePdfPreview(FileCopyState.Large(24_117_248), padding, onLoad = {}, onFullScreen = {})
+            InlinePdfPreview(FileCopyState.Loading(6_291_456, 24_117_248), padding, onLoad = {}, onFullScreen = {})
+            InlinePdfPreview(FileCopyState.Failed(stringResource(R.string.media_pdf_unreadable)), padding, onLoad = {}, onFullScreen = {})
         }
     }
 }
@@ -556,7 +559,7 @@ private fun InlinePdfPreviewPreview() {
 @Composable
 private fun PdfFullscreenContentPreview() {
     PreviewTheme {
-        PdfFullscreenContent(PdfPreviewState.Ready(File("sample.pdf")), title = PreviewSamples.pdf.name, onBack = {}, onLoad = {})
+        PdfFullscreenContent(FileCopyState.Ready(File("sample.pdf")), title = PreviewSamples.pdf.name, onBack = {}, onLoad = {})
     }
 }
 
@@ -565,6 +568,6 @@ private fun PdfFullscreenContentPreview() {
 @Composable
 private fun PdfFullscreenLoadingPreview() {
     PreviewTheme {
-        PdfFullscreenContent(PdfPreviewState.Loading(6_291_456, 24_117_248), title = PreviewSamples.pdf.name, onBack = {}, onLoad = {})
+        PdfFullscreenContent(FileCopyState.Loading(6_291_456, 24_117_248), title = PreviewSamples.pdf.name, onBack = {}, onLoad = {})
     }
 }

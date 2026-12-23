@@ -41,12 +41,12 @@ import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import coil3.compose.AsyncImagePainter
 import coil3.imageLoader
-import tools.senko.materialdrain.files.PdfPreviewState
-import tools.senko.materialdrain.files.SourceLanguage
-import tools.senko.materialdrain.files.languageFor
+import tools.senko.materialdrain.files.FileCopyState
+import tools.senko.materialdrain.text.SourceLanguage
+import tools.senko.materialdrain.text.languageFor
 import tools.senko.materialdrain.ui.LocalBlurredBackdrop
 import tools.senko.materialdrain.ui.LocalReduceMotion
-import tools.senko.materialdrain.ui.components.CodeFullscreenContent
+import tools.senko.materialdrain.text.CodeFullscreenContent
 import tools.senko.materialdrain.ui.components.FileIcon
 import tools.senko.materialdrain.ui.components.pageTransition
 import tools.senko.materialdrain.ui.components.sidewaysSwipe
@@ -71,8 +71,11 @@ sealed interface FullScreenContent {
      */
     data class Text(val text: String?, val language: SourceLanguage?, val error: String?, val canLoadAnyway: Boolean = false) : FullScreenContent
 
-    /** A PDF, as far as it has loaded into the app (see PdfPreviewState) */
-    data class Pdf(val state: PdfPreviewState?) : FullScreenContent
+    /** A PDF, as far as it has loaded into the app (see FileCopyState) */
+    data class Pdf(val state: FileCopyState?) : FullScreenContent
+
+    /** A picture, song or video inside an archive that isn't read out of it yet: [what] it is, and how far that is */
+    data class Copying(val what: String, val state: FileCopyState) : FullScreenContent
 
     /** Held back by the data saver until it's tapped (see DataSaver): [what] it would show */
     data class Held(val what: String) : FullScreenContent
@@ -199,6 +202,7 @@ private fun FullScreenPageContent(page: FullScreenFile, apiKey: String?, onDismi
             is FullScreenContent.Pdf -> PdfFullscreenContent(content.state, title = page.title.orEmpty(), onBack = onDismissRequest, onLoad = onLoad)
             is FullScreenContent.Song -> if (previewUri != null) SongPage(page, previewUri, content, onDismissRequest) else Unavailable()
             is FullScreenContent.Held -> HeldPage(content.what, onLoad)
+            is FullScreenContent.Copying -> FileCopyStatus(content.state, content.what, page.mimeType, onLoad)
             FullScreenContent.Media -> when {
                 previewUri == null -> Unavailable()
                 page.isVideo -> FullscreenVideoPlayer(
@@ -253,10 +257,10 @@ private fun FullScreenPageContent(page: FullScreenFile, apiKey: String?, onDismi
     }
 }
 
-/** A song's page: the song over the whole screen, as the player over the app shows one (see AudioPlayerFullscreen). */
+/** A song's page: the song over the whole screen, as the player over the app shows one (see SongDetailsFullscreen). */
 @Composable
 private fun SongPage(page: FullScreenFile, uri: Uri, song: FullScreenContent.Song, onBack: () -> Unit) {
-    AudioPlayerFullscreen(
+    SongDetailsFullscreen(
         audioUri = uri,
         apiKey = song.apiKey,
         title = page.title,

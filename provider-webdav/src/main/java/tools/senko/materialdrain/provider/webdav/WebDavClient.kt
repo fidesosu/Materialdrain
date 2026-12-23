@@ -1,61 +1,20 @@
 package tools.senko.materialdrain.provider.webdav
 
-import tools.senko.materialdrain.provider.api.addHttpInterceptors
+import tools.senko.materialdrain.provider.api.send
+import tools.senko.materialdrain.provider.api.hostHttpClient
+import tools.senko.materialdrain.provider.api.download
+import tools.senko.materialdrain.provider.api.contentUriBody
+import tools.senko.materialdrain.provider.api.HttpResult
+import tools.senko.materialdrain.provider.api.HttpDownload
 import android.content.Context
 import android.net.Uri
-import tools.senko.materialdrain.provider.api.queryContentSize
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
-import okio.BufferedSink
-import okio.buffer
-import tools.senko.materialdrain.provider.api.ProgressThrottle
-import okio.sink
-import okio.source
-import java.io.IOException
-import java.io.InputStream
 import java.io.OutputStream
-import java.util.concurrent.TimeUnit
-
-internal class WebDavResult(val code: Int, val bodyText: String) {
-    val isSuccessful: Boolean get() = code in 200..299
-}
-
-/** Streams an [openStream] straight into the OkHttp socket sink, same pattern as the generic-REST client. */
-private class StreamingBody(
-    private val mediaType: String?,
-    private val length: Long,
-    private val openStream: () -> InputStream?,
-    private val onProgress: (sent: Long) -> Unit
-) : RequestBody() {
-    override fun contentType() = mediaType?.toMediaTypeOrNull()
-    override fun contentLength() = length
-
-    override fun writeTo(sink: BufferedSink) {
-        val input = openStream() ?: throw IOException("Failed to open input stream for upload.")
-        // Passed on a few times a second (the last one always), not after every chunk: see ProgressThrottle
-        val progress = ProgressThrottle(onProgress)
-        var sent = 0L
-        input.source().use { source ->
-            while (true) {
-                val read = source.read(sink.buffer, 64L * 1024)
-                if (read == -1L) break
-                sink.emitCompleteSegments()
-                sent += read
-                progress.update(sent)
-            }
-        }
-        progress.finish(sent)
-    }
-}
 
 /** Requests every property this app understands; some servers (notably older Apache mod_dav) don't default to it on an empty body. */
 private val PROPFIND_BODY = """<?xml version="1.0" encoding="utf-8" ?>
@@ -77,12 +36,7 @@ private val PROPFIND_BODY = """<?xml version="1.0" encoding="utf-8" ?>
  */
 internal class WebDavClient(private val rootPath: String) {
 
-    val okHttpClient: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .writeTimeout(0, TimeUnit.SECONDS)
-        .readTimeout(0, TimeUnit.SECONDS)
-        .addHttpInterceptors()
-        .build()
+    val okHttpClient: OkHttpClient = hostHttpClient()
 
     /** Resolves [path] (relative to [rootPath]) against [baseUrl], percent-encoding each segment. */
     fun resolveUrl(baseUrl: String, path: String): HttpUrl? {
@@ -94,32 +48,32 @@ internal class WebDavClient(private val rootPath: String) {
 
     private fun Request.Builder.applyAuth(auth: AuthHeader): Request.Builder = if (auth == null) this else header(auth.first, auth.second)
 
-    suspend fun propfind(baseUrl: String, path: String, depth: Int, auth: AuthHeader): WebDavResult? {
+    suspend fun propfind(baseUrl: String, path: String, depth: Int, auth: AuthHeader): HttpResult? {
         val url = resolveUrl(baseUrl, path) ?: return null
         val body = PROPFIND_BODY.toRequestBody("application/xml; charset=utf-8".toMediaTypeOrNull())
         val request = Request.Builder().url(url).method("PROPFIND", body).header("Depth", depth.toString()).applyAuth(auth).build()
-        return execute(request)
+        return okHttpClient.send(request)
     }
 
-    suspend fun mkcol(baseUrl: String, path: String, auth: AuthHeader): WebDavResult? {
+    suspend fun mkcol(baseUrl: String, path: String, auth: AuthHeader): HttpResult? {
         val url = resolveUrl(baseUrl, path) ?: return null
-        return execute(Request.Builder().url(url).method("MKCOL", null).applyAuth(auth).build())
+        return okHttpClient.send(Request.Builder().url(url).method("MKCOL", null).applyAuth(auth).build())
     }
 
     /** [destinationPath] is relative, like [path]; resolved against the same [baseUrl]/[rootPath]. */
-    suspend fun move(baseUrl: String, path: String, destinationPath: String, auth: AuthHeader): WebDavResult? {
+    suspend fun move(baseUrl: String, path: String, destinationPath: String, auth: AuthHeader): HttpResult? {
         val url = resolveUrl(baseUrl, path) ?: return null
         val destination = resolveUrl(baseUrl, destinationPath) ?: return null
         val request = Request.Builder().url(url).method("MOVE", null)
             .header("Destination", destination.toString())
             .header("Overwrite", "F")
             .applyAuth(auth).build()
-        return execute(request)
+        return okHttpClient.send(request)
     }
 
-    suspend fun delete(baseUrl: String, path: String, auth: AuthHeader): WebDavResult? {
+    suspend fun delete(baseUrl: String, path: String, auth: AuthHeader): HttpResult? {
         val url = resolveUrl(baseUrl, path) ?: return null
-        return execute(Request.Builder().url(url).delete().applyAuth(auth).build())
+        return okHttpClient.send(Request.Builder().url(url).delete().applyAuth(auth).build())
     }
 
     suspend fun put(
@@ -129,13 +83,9 @@ internal class WebDavClient(private val rootPath: String) {
         context: Context,
         auth: AuthHeader,
         onProgress: (sent: Long, total: Long?) -> Unit
-    ): WebDavResult? {
+    ): HttpResult? {
         val url = resolveUrl(baseUrl, path) ?: return null
-        val contentResolver = context.contentResolver
-        val mimeType = contentResolver.getType(fileUri) ?: "application/octet-stream"
-        val fileSize = queryContentSize(context, fileUri)
-        val body = StreamingBody(mimeType, fileSize ?: -1L, { contentResolver.openInputStream(fileUri) }) { sent -> onProgress(sent, fileSize) }
-        return execute(Request.Builder().url(url).put(body).applyAuth(auth).build())
+        return okHttpClient.send(Request.Builder().url(url).put(contentUriBody(context, fileUri, onProgress)).applyAuth(auth).build())
     }
 
     suspend fun get(
@@ -144,52 +94,9 @@ internal class WebDavClient(private val rootPath: String) {
         auth: AuthHeader,
         outputStream: OutputStream,
         onProgress: (read: Long, total: Long?) -> Unit
-    ): Int? {
+    ): HttpDownload? {
         val url = resolveUrl(baseUrl, path) ?: return null
         val request = Request.Builder().url(url).get().applyAuth(auth).build()
-        val call = okHttpClient.newCall(request)
-        return coroutineScope {
-            val worker = async(Dispatchers.IO) {
-                call.execute().use { response ->
-                    if (response.isSuccessful) {
-                        val body = response.body
-                        val total = body.contentLength().takeIf { it >= 0 }
-                        val sink = outputStream.sink().buffer()
-                        val source = body.source()
-                        var copied = 0L
-                        val progress = ProgressThrottle { onProgress(it, total) }
-                        while (true) {
-                            val read = source.read(sink.buffer, 64L * 1024)
-                            if (read == -1L) break
-                            sink.emitCompleteSegments()
-                            copied += read
-                            progress.update(copied)
-                        }
-                        progress.finish(copied)
-                        sink.flush()
-                    }
-                    response.code
-                }
-            }
-            try {
-                worker.await()
-            } catch (e: CancellationException) {
-                call.cancel()
-                throw e
-            }
-        }
-    }
-
-    private suspend fun execute(request: Request): WebDavResult = coroutineScope {
-        val call = okHttpClient.newCall(request)
-        val worker = async(Dispatchers.IO) {
-            call.execute().use { response -> WebDavResult(response.code, response.body.string()) }
-        }
-        try {
-            worker.await()
-        } catch (e: CancellationException) {
-            call.cancel()
-            throw e
-        }
+        return okHttpClient.download(request, outputStream, onProgress)
     }
 }

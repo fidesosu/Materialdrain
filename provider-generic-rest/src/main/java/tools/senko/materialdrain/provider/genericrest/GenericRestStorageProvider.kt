@@ -1,5 +1,6 @@
 package tools.senko.materialdrain.provider.genericrest
 
+import tools.senko.materialdrain.provider.api.HttpResult
 import tools.senko.materialdrain.provider.api.ErrorCodes
 import android.content.Context
 import android.net.Uri
@@ -15,7 +16,6 @@ import tools.senko.materialdrain.provider.api.ApiResponse
 import tools.senko.materialdrain.provider.api.AuthType
 import tools.senko.materialdrain.provider.api.ZipInfo
 import tools.senko.materialdrain.provider.api.ArchiveOps
-import tools.senko.materialdrain.provider.api.ArchiveEntryDetails
 import tools.senko.materialdrain.provider.api.ArchiveEntry
 import tools.senko.materialdrain.provider.api.BrowseOps
 import tools.senko.materialdrain.provider.api.Credentials
@@ -69,15 +69,6 @@ private const val ENDPOINT_LIST_INFO = "list_info"
 private const val ENDPOINT_LIST_CREATE = "list_create"
 private const val ENDPOINT_LIST_UPDATE = "list_update"
 private const val ENDPOINT_LIST_DELETE = "list_delete"
-
-/** An entry of an archive as a node; a file keeps where it is inside which archive, so it can be read later. */
-private fun ArchiveEntry.toStorageNode(archive: StorageRef) = StorageNode(
-    ref = StorageRef(path = path),
-    name = name,
-    isDirectory = isDirectory,
-    size = size,
-    richDetails = if (isDirectory) null else ArchiveEntryDetails(archive, path),
-)
 
 /** Whether [endpoint] asks for the {[placeholder]} anywhere: its path, query, form or JSON body. */
 internal fun usesPlaceholder(endpoint: EndpointConfig, placeholder: String): Boolean {
@@ -156,15 +147,11 @@ class GenericRestStorageProvider(
         object : ArchiveOps {
             override fun canOpen(archive: StorageRef): Boolean = reachesArchive(infoEndpoint, archive)
 
-            override suspend fun list(archive: StorageRef, inside: String): ApiResponse<List<StorageNode>> {
+            override suspend fun entries(archive: StorageRef): ApiResponse<List<ArchiveEntry>> {
                 if (!canOpen(archive)) return ApiResponse.Error(ProviderError(ErrorCodes.NOT_SUPPORTED, "This host can't look inside this archive."))
                 return reaching {
-                    val result = buffered(infoEndpoint, archivePlaceholders(archive))
-                        ?: return ApiResponse.Error(ProviderError("bad_endpoint", "archive_info endpoint could not be resolved."))
-                    return when (val parsed = ZipInfo.entriesIn(result.bodyText, inside)) {
-                        is ApiResponse.Success -> ApiResponse.Success(parsed.data.map { it.toStorageNode(archive) })
-                        is ApiResponse.Error -> ApiResponse.Error(parsed.error)
-                    }
+                    val result = buffered(infoEndpoint, archivePlaceholders(archive)) ?: return unresolved("archive_info")
+                    return ZipInfo.entries(result.bodyText)
                 }
             }
 
@@ -174,27 +161,10 @@ class GenericRestStorageProvider(
                 outputStream: java.io.OutputStream,
                 onProgress: (read: Long, total: Long?) -> Unit
             ): ApiResponse<Long> {
-                return reaching {
-                    val endpoint = config.endpoints[ENDPOINT_ARCHIVE_FILE]
-                        ?: return ApiResponse.Error(ProviderError(ErrorCodes.NOT_SUPPORTED, "This host has no archive_file endpoint configured."))
-                    var totalCopied = 0L
-                    val code = authorized(
-                        { auth ->
-                            client.executeDownload(
-                                endpoint,
-                                archivePlaceholders(archive) + ("entry" to "/" + entryPath.trim('/')),
-                                auth,
-                                outputStream
-                            ) { read, total ->
-                                totalCopied = read
-                                onProgress(read, total)
-                            }
-                        },
-                        { it }
-                    ) ?: return ApiResponse.Error(ProviderError("bad_endpoint", "archive_file endpoint could not be resolved."))
-                    return if (code in 200..299) ApiResponse.Success(totalCopied)
-                    else ApiResponse.Error(ProviderError("download_failed_status_$code", "Download failed: HTTP $code"))
-                }
+                return downloading(
+                    ENDPOINT_ARCHIVE_FILE, "archive_file", outputStream, onProgress,
+                    missing = { ProviderError(ErrorCodes.NOT_SUPPORTED, "This host has no archive_file endpoint configured.") }
+                ) { archivePlaceholders(archive) + ("entry" to "/" + entryPath.trim('/')) }
             }
         }
     }
@@ -309,20 +279,90 @@ class GenericRestStorageProvider(
         onLoginToken(null)
     }
 
-    private suspend fun buffered(endpoint: EndpointConfig, placeholders: Map<String, String>): GenericRestResult? =
+    private suspend fun buffered(endpoint: EndpointConfig, placeholders: Map<String, String>): HttpResult? =
         authorized({ client.executeBuffered(endpoint, placeholders, it) }, { it?.code })
+
+    // What the operations below have in common. An endpoint's name is what it's called in their errors
+
+    private fun notConfigured(name: String) = ProviderError("not_configured", "This host has no $name endpoint configured.")
+
+    private fun unresolved(name: String) = ApiResponse.Error(ProviderError("bad_endpoint", "$name endpoint could not be resolved."))
+
+    private fun idMissing(what: String = "") = ApiResponse.Error(ProviderError("file_id_missing", "File ID is required $what".trim() + "."))
+
+    /** Sends the request of the endpoint [key], filled in with [placeholders]; [answer] makes the result of a successful one. */
+    private suspend inline fun <T> calling(
+        key: String,
+        name: String,
+        placeholders: () -> Map<String, String> = { emptyMap() },
+        missing: () -> ProviderError = { notConfigured(name) },
+        answer: (EndpointConfig, HttpResult) -> ApiResponse<T>
+    ): ApiResponse<T> = reaching {
+        val endpoint = config.endpoints[key] ?: return ApiResponse.Error(missing())
+        val result = buffered(endpoint, placeholders()) ?: return unresolved(name)
+        if (result.isSuccessful) answer(endpoint, result) else ApiResponse.Error(statusError(result))
+    }
+
+    /** The whole answer and the items at the endpoint's list path in it, for a [result] which lists something. */
+    private inline fun <T> withItems(
+        category: String,
+        name: String,
+        endpoint: EndpointConfig,
+        result: HttpResult,
+        use: (JsonElement, List<JsonElement>) -> ApiResponse<T>
+    ): ApiResponse<T> {
+        val body = parseJson(result.bodyText) ?: return badResponse(category, "$name response was not valid JSON.", result.bodyText)
+        val items = DotPath.resolveArray(body, endpoint.listPath)
+            ?: return badResponse(category, "$name response has no array at ${endpoint.listPath ?: "its root"}.", result.bodyText)
+        return use(body, items)
+    }
+
+    /** Streams what the endpoint [key] answers into [outputStream]. */
+    private suspend inline fun downloading(
+        key: String,
+        name: String,
+        outputStream: OutputStream,
+        noinline onProgress: (read: Long, total: Long?) -> Unit,
+        missing: () -> ProviderError = { notConfigured(name) },
+        placeholders: () -> Map<String, String>
+    ): ApiResponse<Long> = reaching {
+        val endpoint = config.endpoints[key] ?: return ApiResponse.Error(missing())
+        val filledIn = placeholders()
+        val download = authorized({ client.executeDownload(endpoint, filledIn, it, outputStream, onProgress) }, { it?.code })
+        download?.toApiResponse() ?: unresolved(name)
+    }
+
+    /** Sends a file to the endpoint [key]; [uploaded] makes its node out of the answer, which is null when it isn't JSON. */
+    private suspend inline fun uploading(
+        key: String,
+        name: String,
+        placeholders: Map<String, String>,
+        fileName: String,
+        fileUri: Uri,
+        context: Context,
+        noinline onProgress: (sent: Long, total: Long?) -> Unit,
+        uploaded: (EndpointConfig, JsonElement?) -> StorageNode
+    ): ApiResponse<StorageNode> = reaching {
+        val endpoint = config.endpoints[key] ?: return ApiResponse.Error(notConfigured(name))
+        val result = try {
+            authorized({ client.executeUpload(endpoint, placeholders, it, fileName, fileUri, context, onProgress) }, { it?.code })
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return uploadFailure(e)
+        } ?: return unresolved(name)
+        if (!result.isSuccessful) return ApiResponse.Error(statusError(result))
+        ApiResponse.Success(uploaded(endpoint, parseJson(result.bodyText)))
+    }
 
     // --- Operations ---
 
     override val account: AccountOps? = config.endpoints[ENDPOINT_USER_INFO]?.let { endpoint ->
         object : AccountOps {
             override suspend fun accountInfo(): ApiResponse<AccountInfo> {
-                return reaching {
-                    val result = buffered(endpoint, emptyMap())
-                        ?: return ApiResponse.Error(ProviderError("bad_endpoint", "user_info endpoint could not be resolved."))
-                    if (!result.isSuccessful) return ApiResponse.Error(statusError(result))
+                return calling(ENDPOINT_USER_INFO, "user_info") { _, result ->
                     val body = parseJson(result.bodyText) ?: return ApiResponse.Error(ProviderError("bad_response", "user_info response was not valid JSON."))
-                    return ApiResponse.Success(
+                    ApiResponse.Success(
                         AccountInfo(
                             username = mapField(endpoint, body, "username"),
                             quotaUsedBytes = mapField(endpoint, body, "quota_used")?.toLongOrNull(),
@@ -337,31 +377,27 @@ class GenericRestStorageProvider(
     override val fileList: FileListOps? = config.endpoints[ENDPOINT_LIST]?.let { endpoint ->
         object : FileListOps {
             override suspend fun list(): ApiResponse<StorageListing> {
-                return reaching {
-                    val result = buffered(endpoint, emptyMap())
-                        ?: return ApiResponse.Error(ProviderError("bad_endpoint", "list endpoint could not be resolved."))
-                    if (!result.isSuccessful) return ApiResponse.Error(statusError(result))
-                    val body = parseJson(result.bodyText) ?: return badResponse("Files", "list response was not valid JSON.", result.bodyText)
-                    val items = DotPath.resolveArray(body, endpoint.listPath)
-                        ?: return badResponse("Files", "list response has no array at ${endpoint.listPath ?: "its root"}.", result.bodyText)
-                    return ApiResponse.Success(
-                        StorageListing(
-                            breadcrumb = emptyList(),
-                            children = items.map { item ->
-                                StorageNode(
-                                    ref = StorageRef(id = mapField(endpoint, item, "id")),
-                                    name = mapField(endpoint, item, "name") ?: "",
-                                    isDirectory = false,
-                                    size = mapField(endpoint, item, "size")?.toLongOrNull(),
-                                    createdAt = mapField(endpoint, item, "created"),
-                                    modifiedAt = mapField(endpoint, item, "modified"),
-                                    mimeType = mapField(endpoint, item, "mime_type")
-                                )
-                            },
-                            canWrite = ProviderCapability.UPLOAD in capabilities,
-                            canDelete = ProviderCapability.DELETE in capabilities
+                return calling(ENDPOINT_LIST, "list") { _, result ->
+                    withItems("Files", "list", endpoint, result) { _, items ->
+                        ApiResponse.Success(
+                            StorageListing(
+                                breadcrumb = emptyList(),
+                                children = items.map { item ->
+                                    StorageNode(
+                                        ref = StorageRef(id = mapField(endpoint, item, "id")),
+                                        name = mapField(endpoint, item, "name") ?: "",
+                                        isDirectory = false,
+                                        size = mapField(endpoint, item, "size")?.toLongOrNull(),
+                                        createdAt = mapField(endpoint, item, "created"),
+                                        modifiedAt = mapField(endpoint, item, "modified"),
+                                        mimeType = mapField(endpoint, item, "mime_type")
+                                    )
+                                },
+                                canWrite = ProviderCapability.UPLOAD in capabilities,
+                                canDelete = ProviderCapability.DELETE in capabilities
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
@@ -374,30 +410,13 @@ class GenericRestStorageProvider(
             context: Context,
             onProgress: (sent: Long, total: Long?) -> Unit
         ): ApiResponse<StorageNode> {
-            return reaching {
-                val endpoint = config.endpoints[ENDPOINT_UPLOAD]
-                    ?: return ApiResponse.Error(ProviderError("not_configured", "This host has no upload endpoint configured."))
-                val result = try {
-                    authorized(
-                        { client.executeUpload(endpoint, mapOf("filename" to fileName), it, fileName, fileUri, context, onProgress) },
-                        { it?.code }
-                    )
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    return uploadFailure(e)
-                } ?: return ApiResponse.Error(ProviderError("bad_endpoint", "upload endpoint could not be resolved."))
-                if (!result.isSuccessful) return ApiResponse.Error(statusError(result))
-                val body = parseJson(result.bodyText)
-                val id = body?.let { mapField(endpoint, it, "id") }
-                return ApiResponse.Success(
-                    StorageNode(
-                        ref = StorageRef(id = id),
-                        name = body?.let { mapField(endpoint, it, "name") } ?: fileName,
-                        isDirectory = false,
-                        size = body?.let { mapField(endpoint, it, "size") }?.toLongOrNull(),
-                        mimeType = body?.let { mapField(endpoint, it, "mime_type") }
-                    )
+            return uploading(ENDPOINT_UPLOAD, "upload", mapOf("filename" to fileName), fileName, fileUri, context, onProgress) { endpoint, body ->
+                StorageNode(
+                    ref = StorageRef(id = body?.let { mapField(endpoint, it, "id") }),
+                    name = body?.let { mapField(endpoint, it, "name") } ?: fileName,
+                    isDirectory = false,
+                    size = body?.let { mapField(endpoint, it, "size") }?.toLongOrNull(),
+                    mimeType = body?.let { mapField(endpoint, it, "mime_type") }
                 )
             }
         }
@@ -407,22 +426,7 @@ class GenericRestStorageProvider(
             outputStream: OutputStream,
             onProgress: (read: Long, total: Long?) -> Unit
         ): ApiResponse<Long> {
-            return reaching {
-                val endpoint = config.endpoints[ENDPOINT_DOWNLOAD]
-                    ?: return ApiResponse.Error(ProviderError("not_configured", "This host has no download endpoint configured."))
-                val id = ref.id ?: return ApiResponse.Error(ProviderError("file_id_missing", "File ID is required to download a file."))
-                var totalCopied = 0L
-                val code = authorized(
-                    { auth ->
-                        client.executeDownload(endpoint, mapOf("id" to id), auth, outputStream) { read, total ->
-                            totalCopied = read
-                            onProgress(read, total)
-                        }
-                    },
-                    { it }
-                ) ?: return ApiResponse.Error(ProviderError("bad_endpoint", "download endpoint could not be resolved."))
-                return if (code in 200..299) ApiResponse.Success(totalCopied) else ApiResponse.Error(ProviderError("download_failed_status_$code", "Download failed: HTTP $code"))
-            }
+            return downloading(ENDPOINT_DOWNLOAD, "download", outputStream, onProgress) { mapOf("id" to (ref.id ?: return idMissing("to download a file"))) }
         }
 
         // The download_archive endpoint takes the ids joined by commas as {ids}, e.g. "/file/{ids}"
@@ -431,37 +435,19 @@ class GenericRestStorageProvider(
             outputStream: java.io.OutputStream,
             onProgress: (read: Long, total: Long?) -> Unit
         ): ApiResponse<Long> {
-            return reaching {
-                val endpoint = config.endpoints[ENDPOINT_DOWNLOAD_ARCHIVE]
-                    ?: return ApiResponse.Error(ProviderError(ErrorCodes.NOT_SUPPORTED, "This host can't download several files as one archive."))
-                val ids = refs.map { it.id ?: return ApiResponse.Error(ProviderError("file_id_missing", "File ID is required to download a file.")) }
-                var totalCopied = 0L
-                val code = authorized(
-                    { auth ->
-                        client.executeDownload(endpoint, mapOf("ids" to ids.joinToString(",")), auth, outputStream) { read, total ->
-                            totalCopied = read
-                            onProgress(read, total)
-                        }
-                    },
-                    { it }
-                ) ?: return ApiResponse.Error(ProviderError("bad_endpoint", "download_archive endpoint could not be resolved."))
-                return if (code in 200..299) ApiResponse.Success(totalCopied) else ApiResponse.Error(ProviderError("download_failed_status_$code", "Download failed: HTTP $code"))
-            }
+            return downloading(
+                ENDPOINT_DOWNLOAD_ARCHIVE, "download_archive", outputStream, onProgress,
+                missing = { ProviderError(ErrorCodes.NOT_SUPPORTED, "This host can't download several files as one archive.") }
+            ) { mapOf("ids" to refs.map { it.id ?: return idMissing("to download a file") }.joinToString(",")) }
         }
 
         override suspend fun fileInfo(ref: StorageRef): ApiResponse<StorageNode> {
-            return reaching {
-                val endpoint = config.endpoints[ENDPOINT_FILE_INFO]
-                    ?: return ApiResponse.Error(ProviderError("not_configured", "This host has no file_info endpoint configured."))
-                val id = ref.id ?: return ApiResponse.Error(ProviderError("file_id_missing", "File ID is required."))
-                val result = buffered(endpoint, mapOf("id" to id))
-                    ?: return ApiResponse.Error(ProviderError("bad_endpoint", "file_info endpoint could not be resolved."))
-                if (!result.isSuccessful) return ApiResponse.Error(statusError(result))
+            return calling(ENDPOINT_FILE_INFO, "file_info", { mapOf("id" to (ref.id ?: return idMissing())) }) { endpoint, result ->
                 val body = parseJson(result.bodyText) ?: return ApiResponse.Error(ProviderError("bad_response", "file_info response was not valid JSON."))
-                return ApiResponse.Success(
+                ApiResponse.Success(
                     StorageNode(
-                        ref = StorageRef(id = id),
-                        name = mapField(endpoint, body, "name") ?: id,
+                        ref = StorageRef(id = ref.id),
+                        name = mapField(endpoint, body, "name") ?: ref.id.orEmpty(),
                         isDirectory = false,
                         size = mapField(endpoint, body, "size")?.toLongOrNull(),
                         mimeType = mapField(endpoint, body, "mime_type")
@@ -471,14 +457,7 @@ class GenericRestStorageProvider(
         }
 
         override suspend fun delete(ref: StorageRef): ApiResponse<Unit> {
-            return reaching {
-                val endpoint = config.endpoints[ENDPOINT_DELETE]
-                    ?: return ApiResponse.Error(ProviderError("not_configured", "This host has no delete endpoint configured."))
-                val id = ref.id ?: return ApiResponse.Error(ProviderError("file_id_missing", "File ID is required."))
-                val result = buffered(endpoint, mapOf("id" to id))
-                    ?: return ApiResponse.Error(ProviderError("bad_endpoint", "delete endpoint could not be resolved."))
-                return if (result.isSuccessful) ApiResponse.Success(Unit) else ApiResponse.Error(statusError(result))
-            }
+            return calling(ENDPOINT_DELETE, "delete", { mapOf("id" to (ref.id ?: return idMissing())) }) { _, _ -> ApiResponse.Success(Unit) }
         }
     }
 
@@ -603,21 +582,17 @@ class GenericRestStorageProvider(
 
     private fun browseOps(listEndpoint: EndpointConfig): BrowseOps = object : BrowseOps {
         override suspend fun list(path: String): ApiResponse<StorageListing> {
-            return reaching {
-                val result = buffered(listEndpoint, mapOf("path" to path.trim('/')))
-                    ?: return ApiResponse.Error(ProviderError("bad_endpoint", "browse_list endpoint could not be resolved."))
-                if (!result.isSuccessful) return ApiResponse.Error(statusError(result))
-                val body = parseJson(result.bodyText) ?: return badResponse("Filesystem", "browse_list response was not valid JSON.", result.bodyText)
-                val items = DotPath.resolveArray(body, listEndpoint.listPath)
-                    ?: return badResponse("Filesystem", "browse_list response has no array at ${listEndpoint.listPath ?: "its root"}.", result.bodyText)
-                return ApiResponse.Success(
-                    StorageListing(
-                        breadcrumb = DotPath.resolveArray(body, listEndpoint.breadcrumbPath).orEmpty().map { nodeFrom(listEndpoint, it) },
-                        children = items.map { nodeFrom(listEndpoint, it) },
-                        canWrite = listingFlag(listEndpoint, body, "can_write") ?: (ProviderCapability.UPLOAD in capabilities),
-                        canDelete = listingFlag(listEndpoint, body, "can_delete") ?: (ProviderCapability.DELETE in capabilities)
+            return calling(ENDPOINT_BROWSE_LIST, "browse_list", { mapOf("path" to path.trim('/')) }) { _, result ->
+                withItems("Filesystem", "browse_list", listEndpoint, result) { body, items ->
+                    ApiResponse.Success(
+                        StorageListing(
+                            breadcrumb = DotPath.resolveArray(body, listEndpoint.breadcrumbPath).orEmpty().map { nodeFrom(listEndpoint, it) },
+                            children = items.map { nodeFrom(listEndpoint, it) },
+                            canWrite = listingFlag(listEndpoint, body, "can_write") ?: (ProviderCapability.UPLOAD in capabilities),
+                            canDelete = listingFlag(listEndpoint, body, "can_delete") ?: (ProviderCapability.DELETE in capabilities)
+                        )
                     )
-                )
+                }
             }
         }
 
@@ -628,25 +603,11 @@ class GenericRestStorageProvider(
             makeParents: Boolean,
             onProgress: (sent: Long, total: Long?) -> Unit
         ): ApiResponse<StorageNode> {
-            return reaching {
-                val endpoint = config.endpoints[ENDPOINT_BROWSE_UPLOAD]
-                    ?: return ApiResponse.Error(ProviderError("not_configured", "This host has no browse upload endpoint configured."))
-                val target = path.trim('/')
-                val name = target.substringAfterLast('/')
-                val placeholders = mapOf("path" to target, "make_parents" to makeParentsValue(makeParents))
-                val result = try {
-                    authorized(
-                        { client.executeUpload(endpoint, placeholders, it, name, fileUri, context, onProgress) },
-                        { it?.code }
-                    )
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    return uploadFailure(e)
-                } ?: return ApiResponse.Error(ProviderError("bad_endpoint", "browse upload endpoint could not be resolved."))
-                if (!result.isSuccessful) return ApiResponse.Error(statusError(result))
-                val body = parseJson(result.bodyText)
-                return ApiResponse.Success(body?.let { nodeFrom(endpoint, it) } ?: StorageNode(ref = StorageRef(path = target), name = name, isDirectory = false))
+            val target = path.trim('/')
+            val name = target.substringAfterLast('/')
+            val placeholders = mapOf("path" to target, "make_parents" to makeParentsValue(makeParents))
+            return uploading(ENDPOINT_BROWSE_UPLOAD, "browse upload", placeholders, name, fileUri, context, onProgress) { endpoint, body ->
+                body?.let { nodeFrom(endpoint, it) } ?: StorageNode(ref = StorageRef(path = target), name = name, isDirectory = false)
             }
         }
 
@@ -655,22 +616,7 @@ class GenericRestStorageProvider(
             outputStream: OutputStream,
             onProgress: (read: Long, total: Long?) -> Unit
         ): ApiResponse<Long> {
-            return reaching {
-                val endpoint = config.endpoints[ENDPOINT_BROWSE_DOWNLOAD]
-                    ?: return ApiResponse.Error(ProviderError("not_configured", "This host has no browse download endpoint configured."))
-                var totalCopied = 0L
-                val code = authorized(
-                    { auth ->
-                        client.executeDownload(endpoint, mapOf("path" to path.trim('/')), auth, outputStream) { read, total ->
-                            totalCopied = read
-                            onProgress(read, total)
-                        }
-                    },
-                    { it }
-                ) ?: return ApiResponse.Error(ProviderError("bad_endpoint", "browse download endpoint could not be resolved."))
-                return if (code in 200..299) ApiResponse.Success(totalCopied)
-                else ApiResponse.Error(ProviderError("download_failed_status_$code", "Download failed: HTTP $code"))
-            }
+            return downloading(ENDPOINT_BROWSE_DOWNLOAD, "browse download", outputStream, onProgress) { mapOf("path" to path.trim('/')) }
         }
 
         // The browse_download_archive endpoint takes the folder as {path}, e.g. "/filesystem/{path}?bulk_download"
@@ -679,71 +625,39 @@ class GenericRestStorageProvider(
             outputStream: OutputStream,
             onProgress: (read: Long, total: Long?) -> Unit
         ): ApiResponse<Long> {
-            return reaching {
-                val endpoint = config.endpoints[ENDPOINT_BROWSE_DOWNLOAD_ARCHIVE]
-                    ?: return ApiResponse.Error(ProviderError(ErrorCodes.NOT_SUPPORTED, "This host can't download a folder as one archive."))
-                var totalCopied = 0L
-                val code = authorized(
-                    { auth ->
-                        client.executeDownload(endpoint, mapOf("path" to path.trim('/')), auth, outputStream) { read, total ->
-                            totalCopied = read
-                            onProgress(read, total)
-                        }
-                    },
-                    { it }
-                ) ?: return ApiResponse.Error(ProviderError("bad_endpoint", "browse_download_archive endpoint could not be resolved."))
-                return if (code in 200..299) ApiResponse.Success(totalCopied)
-                else ApiResponse.Error(ProviderError("download_failed_status_$code", "Download failed: HTTP $code"))
-            }
+            return downloading(
+                ENDPOINT_BROWSE_DOWNLOAD_ARCHIVE, "browse_download_archive", outputStream, onProgress,
+                missing = { ProviderError(ErrorCodes.NOT_SUPPORTED, "This host can't download a folder as one archive.") }
+            ) { mapOf("path" to path.trim('/')) }
         }
 
         override suspend fun createDirectory(path: String, makeParents: Boolean): ApiResponse<Unit> {
-            return reaching {
-                val endpoint = config.endpoints[ENDPOINT_BROWSE_MKDIR]
-                    ?: return ApiResponse.Error(ProviderError("not_configured", "This host has no mkdir endpoint configured."))
-                val placeholders = mapOf("path" to path.trim('/'), "action" to if (makeParents) "mkdirall" else "mkdir")
-                val result = buffered(endpoint, placeholders)
-                    ?: return ApiResponse.Error(ProviderError("bad_endpoint", "mkdir endpoint could not be resolved."))
-                return if (result.isSuccessful) ApiResponse.Success(Unit) else ApiResponse.Error(statusError(result))
-            }
+            val placeholders = mapOf("path" to path.trim('/'), "action" to if (makeParents) "mkdirall" else "mkdir")
+            return calling(ENDPOINT_BROWSE_MKDIR, "mkdir", { placeholders }) { _, _ -> ApiResponse.Success(Unit) }
         }
 
         override suspend fun rename(path: String, targetPath: String, makeParents: Boolean): ApiResponse<StorageNode> {
-            return reaching {
-                val endpoint = config.endpoints[ENDPOINT_BROWSE_RENAME]
-                    ?: return ApiResponse.Error(ProviderError("not_configured", "This host has no rename endpoint configured."))
-                val target = targetPath.trim('/')
-                val placeholders = mapOf("path" to path.trim('/'), "target" to target, "make_parents" to makeParentsValue(makeParents))
-                val result = buffered(endpoint, placeholders)
-                    ?: return ApiResponse.Error(ProviderError("bad_endpoint", "rename endpoint could not be resolved."))
-                if (!result.isSuccessful) return ApiResponse.Error(statusError(result))
-                val body = parseJson(result.bodyText)
-                return ApiResponse.Success(
-                    body?.let { nodeFrom(endpoint, it) } ?: StorageNode(ref = StorageRef(path = target), name = target.substringAfterLast('/'), isDirectory = false)
+            val target = targetPath.trim('/')
+            val placeholders = mapOf("path" to path.trim('/'), "target" to target, "make_parents" to makeParentsValue(makeParents))
+            return calling(ENDPOINT_BROWSE_RENAME, "rename", { placeholders }) { endpoint, result ->
+                ApiResponse.Success(
+                    parseJson(result.bodyText)?.let { nodeFrom(endpoint, it) }
+                        ?: StorageNode(ref = StorageRef(path = target), name = target.substringAfterLast('/'), isDirectory = false)
                 )
             }
         }
 
         override suspend fun importFiles(path: String, fileIds: List<String>): ApiResponse<Unit> {
-            return reaching {
-                val endpoint = config.endpoints[ENDPOINT_BROWSE_IMPORT]
-                    ?: return ApiResponse.Error(ProviderError(ErrorCodes.NOT_SUPPORTED, "This host can't import files into a folder."))
-                val placeholders = mapOf("path" to path.trim('/'), "files_json" to JsonArray(fileIds.map { JsonPrimitive(it) }).toString())
-                val result = buffered(endpoint, placeholders)
-                    ?: return ApiResponse.Error(ProviderError("bad_endpoint", "import endpoint could not be resolved."))
-                return if (result.isSuccessful) ApiResponse.Success(Unit) else ApiResponse.Error(statusError(result))
-            }
+            val placeholders = mapOf("path" to path.trim('/'), "files_json" to JsonArray(fileIds.map { JsonPrimitive(it) }).toString())
+            return calling(
+                ENDPOINT_BROWSE_IMPORT, "import", { placeholders },
+                missing = { ProviderError(ErrorCodes.NOT_SUPPORTED, "This host can't import files into a folder.") }
+            ) { _, _ -> ApiResponse.Success(Unit) }
         }
 
         override suspend fun delete(path: String, recursive: Boolean): ApiResponse<Unit> {
-            return reaching {
-                val endpoint = config.endpoints[ENDPOINT_BROWSE_DELETE]
-                    ?: return ApiResponse.Error(ProviderError("not_configured", "This host has no browse delete endpoint configured."))
-                val placeholders = mapOf("path" to path.trim('/'), "recursive" to makeParentsValue(recursive))
-                val result = buffered(endpoint, placeholders)
-                    ?: return ApiResponse.Error(ProviderError("bad_endpoint", "browse delete endpoint could not be resolved."))
-                return if (result.isSuccessful) ApiResponse.Success(Unit) else ApiResponse.Error(statusError(result))
-            }
+            val placeholders = mapOf("path" to path.trim('/'), "recursive" to makeParentsValue(recursive))
+            return calling(ENDPOINT_BROWSE_DELETE, "browse delete", { placeholders }) { _, _ -> ApiResponse.Success(Unit) }
         }
     }
 
@@ -757,78 +671,50 @@ class GenericRestStorageProvider(
 
     private fun listsOps(overview: EndpointConfig): ListOps = object : ListOps {
         override suspend fun lists(): ApiResponse<List<FileList>> {
-            return reaching {
-                val result = buffered(overview, emptyMap()) ?: return ApiResponse.Error(ProviderError("bad_endpoint", "user_lists endpoint could not be resolved."))
-                if (!result.isSuccessful) return ApiResponse.Error(statusError(result))
-                val body = parseJson(result.bodyText) ?: return badResponse("Lists", "user_lists response was not valid JSON.", result.bodyText)
-                val items = DotPath.resolveArray(body, overview.listPath)
-                    ?: return badResponse("Lists", "user_lists response has no array at ${overview.listPath ?: "its root"}.", result.bodyText)
-                return ApiResponse.Success(
-                    items.map { item ->
-                        FileList(
-                            id = mapField(overview, item, "id").orEmpty(),
-                            title = mapField(overview, item, "title").orEmpty(),
-                            fileCount = mapField(overview, item, "file_count")?.toIntOrNull() ?: 0,
-                            canEdit = mapField(overview, item, "can_edit")?.lowercase() == "true"
-                        )
-                    }
-                )
+            return calling(ENDPOINT_USER_LISTS, "user_lists") { _, result ->
+                withItems("Lists", "user_lists", overview, result) { _, items ->
+                    ApiResponse.Success(
+                        items.map { item ->
+                            FileList(
+                                id = mapField(overview, item, "id").orEmpty(),
+                                title = mapField(overview, item, "title").orEmpty(),
+                                fileCount = mapField(overview, item, "file_count")?.toIntOrNull() ?: 0,
+                                canEdit = mapField(overview, item, "can_edit")?.lowercase() == "true"
+                            )
+                        }
+                    )
+                }
             }
         }
 
         override suspend fun listContents(id: String): ApiResponse<FileListDetail> {
-            return reaching {
-                val endpoint = config.endpoints[ENDPOINT_LIST_INFO]
-                    ?: return ApiResponse.Error(ProviderError("not_configured", "This host has no list_info endpoint configured."))
-                val result = buffered(endpoint, mapOf("list_id" to id))
-                    ?: return ApiResponse.Error(ProviderError("bad_endpoint", "list_info endpoint could not be resolved."))
-                if (!result.isSuccessful) return ApiResponse.Error(statusError(result))
-                val body = parseJson(result.bodyText) ?: return badResponse("Lists", "list_info response was not valid JSON.", result.bodyText)
-                val files = DotPath.resolveArray(body, endpoint.listPath)
-                    ?: return badResponse("Lists", "list_info response has no array at ${endpoint.listPath ?: "its root"}.", result.bodyText)
-                return ApiResponse.Success(
-                    FileListDetail(
-                        id = id,
-                        title = endpoint.listingMap["title"]?.let { DotPath.resolveString(body, it) }.orEmpty(),
-                        canEdit = endpoint.listingMap["can_edit"]?.let { DotPath.resolveString(body, it)?.lowercase() == "true" } ?: false,
-                        files = files.map { nodeFrom(endpoint, it) }
+            return calling(ENDPOINT_LIST_INFO, "list_info", { mapOf("list_id" to id) }) { endpoint, result ->
+                withItems("Lists", "list_info", endpoint, result) { body, files ->
+                    ApiResponse.Success(
+                        FileListDetail(
+                            id = id,
+                            title = endpoint.listingMap["title"]?.let { DotPath.resolveString(body, it) }.orEmpty(),
+                            canEdit = listingFlag(endpoint, body, "can_edit") ?: false,
+                            files = files.map { nodeFrom(endpoint, it) }
+                        )
                     )
-                )
+                }
             }
         }
 
         override suspend fun create(title: String, fileIds: List<String>): ApiResponse<String> {
-            return reaching {
-                val endpoint = config.endpoints[ENDPOINT_LIST_CREATE]
-                    ?: return ApiResponse.Error(ProviderError("not_configured", "This host has no list_create endpoint configured."))
-                val result = buffered(endpoint, listJsonPlaceholders(title, fileIds))
-                    ?: return ApiResponse.Error(ProviderError("bad_endpoint", "list_create endpoint could not be resolved."))
-                if (!result.isSuccessful) return ApiResponse.Error(statusError(result))
-                val id = parseJson(result.bodyText)?.let { mapField(endpoint, it, "id") }
-                    ?: return ApiResponse.Error(ProviderError("bad_response", "The new list has no id in the response."))
-                return ApiResponse.Success(id)
+            return calling(ENDPOINT_LIST_CREATE, "list_create", { listJsonPlaceholders(title, fileIds) }) { endpoint, result ->
+                parseJson(result.bodyText)?.let { mapField(endpoint, it, "id") }?.let { ApiResponse.Success(it) }
+                    ?: ApiResponse.Error(ProviderError("bad_response", "The new list has no id in the response."))
             }
         }
 
         override suspend fun update(id: String, title: String, fileIds: List<String>): ApiResponse<Unit> {
-            return reaching {
-                val endpoint = config.endpoints[ENDPOINT_LIST_UPDATE]
-                    ?: return ApiResponse.Error(ProviderError("not_configured", "This host has no list_update endpoint configured."))
-                val placeholders = listJsonPlaceholders(title, fileIds) + ("list_id" to id)
-                val result = buffered(endpoint, placeholders)
-                    ?: return ApiResponse.Error(ProviderError("bad_endpoint", "list_update endpoint could not be resolved."))
-                return if (result.isSuccessful) ApiResponse.Success(Unit) else ApiResponse.Error(statusError(result))
-            }
+            return calling(ENDPOINT_LIST_UPDATE, "list_update", { listJsonPlaceholders(title, fileIds) + ("list_id" to id) }) { _, _ -> ApiResponse.Success(Unit) }
         }
 
         override suspend fun delete(id: String): ApiResponse<Unit> {
-            return reaching {
-                val endpoint = config.endpoints[ENDPOINT_LIST_DELETE]
-                    ?: return ApiResponse.Error(ProviderError("not_configured", "This host has no list_delete endpoint configured."))
-                val result = buffered(endpoint, mapOf("list_id" to id))
-                    ?: return ApiResponse.Error(ProviderError("bad_endpoint", "list_delete endpoint could not be resolved."))
-                return if (result.isSuccessful) ApiResponse.Success(Unit) else ApiResponse.Error(statusError(result))
-            }
+            return calling(ENDPOINT_LIST_DELETE, "list_delete", { mapOf("list_id" to id) }) { _, _ -> ApiResponse.Success(Unit) }
         }
     }
 
@@ -856,10 +742,10 @@ class GenericRestStorageProvider(
     // --- Helpers ---
 
     /** The server's own error message when it sent one ({"message": ...}), otherwise the status code. */
-    private fun serverMessage(result: GenericRestResult): String =
+    private fun serverMessage(result: HttpResult): String =
         DotPath.errorMessage(parseJson(result.bodyText)) ?: "HTTP ${result.code}"
 
-    private fun statusError(result: GenericRestResult): ProviderError =
+    private fun statusError(result: HttpResult): ProviderError =
         ProviderError(code = "http_${result.code}", message = "Request failed: ${serverMessage(result)}", httpStatus = result.code)
 
     private fun parseJson(text: String): JsonElement? = try {

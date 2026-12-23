@@ -12,11 +12,12 @@ private const val KEY_PIXELDRAIN_IMPORTED = "pixeldrain_imported_once"
 /**
  * Imports the bundled Pixeldrain config on the first start, and makes it the host the Files, Lists and Filesystem
  * screens use, so the config can be tested right away. It's only ever offered once: a config the user removed
- * stays removed, the Pixeldrain account in Settings keeps working without it.
+ * stays removed, the Pixeldrain account in Settings keeps working without it. That it was offered only counts while there
+ * are (or were) hosts here: a backup of an older version has it without the hosts.
  */
 fun importBundledPixeldrainConfig(context: Context, store: ProviderConfigStore) {
     val prefs = context.getSharedPreferences(BUNDLED_PREFS, Context.MODE_PRIVATE)
-    if (prefs.getBoolean(KEY_PIXELDRAIN_IMPORTED, false)) return
+    if (prefs.getBoolean(KEY_PIXELDRAIN_IMPORTED, false) && store.hasStoredHosts) return
     if (store.providers.value.any { it.config.meta?.id == PIXELDRAIN_CONFIG_ID }) {
         prefs.edit().putBoolean(KEY_PIXELDRAIN_IMPORTED, true).apply()
         return
