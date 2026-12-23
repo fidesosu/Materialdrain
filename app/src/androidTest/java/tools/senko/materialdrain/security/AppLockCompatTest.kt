@@ -32,7 +32,7 @@ class AppLockCompatTest {
         app.waitText("Sunset over the bay")
         app.openScreenMenu()
         app.tap("Settings")
-        app.tap("Privacy and security")
+        app.scrollAndTap("Privacy and security")
         app.waitText("Lock with fingerprint or face")
     }
 
