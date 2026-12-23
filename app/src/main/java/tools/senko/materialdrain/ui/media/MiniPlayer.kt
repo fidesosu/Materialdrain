@@ -562,7 +562,12 @@ internal fun rememberCoverAccent(art: Any?, enabled: Boolean): Color? {
     // Known at once when it was read before (the miniplayer's, for the player that grows out of it)
     var accent by remember(art, enabled) { mutableStateOf(if (enabled && key != null) AccentCache.get(key) else null) }
     LaunchedEffect(art, enabled) {
-        if (!enabled || art == null || key == null || AccentCache.has(key)) return@LaunchedEffect
+        if (!enabled || art == null || key == null) return@LaunchedEffect
+        // Read by another player since this one was made, which had none to show then
+        if (AccentCache.has(key)) {
+            accent = AccentCache.get(key)
+            return@LaunchedEffect
+        }
         accent = withContext(Dispatchers.Default) {
             runCatching {
                 val bitmap = when (art) {
