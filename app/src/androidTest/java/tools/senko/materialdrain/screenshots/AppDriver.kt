@@ -131,6 +131,16 @@ class AppDriver {
     /** Whether [selector] shows within [timeoutMs]. */
     fun shows(selector: BySelector, timeoutMs: Long = 3_000): Boolean = device.wait(Until.hasObject(selector), timeoutMs)
 
+    /** Taps [text] in a page longer than the screen, scrolled down to where it shows. */
+    fun scrollAndTap(text: String) {
+        repeat(5) {
+            if (device.hasObject(By.text(text))) return tap(text)
+            device.swipe(device.displayWidth / 2, device.displayHeight * 2 / 3, device.displayWidth / 2, device.displayHeight / 3, 30)
+            device.waitForIdle()
+        }
+        tap(text)
+    }
+
     /** Taps [selector], found again when the app redrew it between finding and tapping. */
     fun tap(selector: BySelector, what: String) {
         repeat(3) { attempt ->

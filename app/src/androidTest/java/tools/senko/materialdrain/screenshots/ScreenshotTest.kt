@@ -167,6 +167,14 @@ class ScreenshotTest {
         waitText("Navigation")
         shot("settings-look")
         device.pressBack()
+        scrollAndTap("Backups")
+        tap("Create backup")
+        tap("Create")
+        find(By.text("Restore"), "the backup")
+        // The message of the saved backup, gone again
+        Thread.sleep(5000)
+        shot("settings-backups")
+        device.pressBack()
         device.pressBack()
 
         settings.gestureNavigation.set(true)

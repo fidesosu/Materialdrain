@@ -15,6 +15,7 @@ import tools.senko.materialdrain.ui.icons.filled.BugReport
 import tools.senko.materialdrain.ui.icons.filled.Code
 import tools.senko.materialdrain.ui.icons.filled.Dns
 import tools.senko.materialdrain.ui.icons.filled.Folder
+import tools.senko.materialdrain.ui.icons.filled.FolderZip
 import tools.senko.materialdrain.ui.icons.filled.Info
 import tools.senko.materialdrain.ui.icons.filled.Language
 import tools.senko.materialdrain.ui.icons.filled.Lock
@@ -482,6 +483,15 @@ private fun buildSettingsCatalog(resources: Resources): List<SettingsCategory> =
                 setting = { appSettings.blockScreenshots }
             )
         )
+    ),
+
+    SettingsCategory(
+        id = "backups",
+        title = resources.getString(R.string.settings_backups),
+        summary = resources.getString(R.string.settings_backups_summary),
+        icon = Icons.Filled.FolderZip,
+        tone = CategoryTone.TERTIARY,
+        items = listOf(SettingsItem.Custom { BackupsSection() })
     ),
 
     SettingsCategory(

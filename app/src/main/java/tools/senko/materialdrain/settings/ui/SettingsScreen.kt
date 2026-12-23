@@ -117,6 +117,7 @@ fun SettingsScreenContent(
     apiKeyInput: String,
     onApiKeyInputChange: (String) -> Unit,
     hostsSettingsViewModel: HostsSettingsViewModel,
+    backupsViewModel: BackupsViewModel,
     fabHeight: Dp,
     isFabVisible: Boolean,
     onNavigateBack: () -> Unit
@@ -126,7 +127,7 @@ fun SettingsScreenContent(
         if (categoryId != null) onCategoryChange(null) else onNavigateBack()
     }
 
-    val environment = SettingsEnvironment(appSettings, authViewModel, accountViewModel, apiKeyInput, onApiKeyInputChange, hostsSettingsViewModel)
+    val environment = SettingsEnvironment(appSettings, authViewModel, accountViewModel, apiKeyInput, onApiKeyInputChange, hostsSettingsViewModel, backupsViewModel)
     val reduceMotion = LocalReduceMotion.current
     // Each page keeps how far it was scrolled, for when it's come back to
     val pageStates = rememberSaveableStateHolder()
@@ -580,6 +581,7 @@ private fun SettingsPreview(categoryId: String?, signedIn: Boolean = true) {
             apiKeyInput = "",
             onApiKeyInputChange = {},
             hostsSettingsViewModel = environment.hostsSettingsViewModel,
+            backupsViewModel = environment.backupsViewModel,
             fabHeight = 0.dp,
             isFabVisible = false,
             onNavigateBack = {}

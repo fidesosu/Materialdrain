@@ -144,6 +144,7 @@ fun MaterialdrainScreen() {
     val authViewModel: AuthViewModel = viewModel(factory = viewModelFactory)
     val accountViewModel: AccountViewModel = viewModel(factory = viewModelFactory)
     val hostsSettingsViewModel: HostsSettingsViewModel = viewModel(factory = viewModelFactory)
+    val backupsViewModel: tools.senko.materialdrain.settings.ui.BackupsViewModel = viewModel(factory = viewModelFactory)
 
     val snackbarHostState = remember { SnackbarHostState() }
     val filesUiState by filesViewModel.uiState.collectAsState()
@@ -884,6 +885,7 @@ fun MaterialdrainScreen() {
                             authViewModel = authViewModel,
                             accountViewModel = accountViewModel,
                             hostsSettingsViewModel = hostsSettingsViewModel,
+                            backupsViewModel = backupsViewModel,
                             fabHeight = fabHeightDp,
                             isFabVisible = isFabVisible,
                             onNavigateBack = { navigator.goBack() }

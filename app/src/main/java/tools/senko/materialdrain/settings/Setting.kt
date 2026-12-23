@@ -17,4 +17,9 @@ class Setting<T> private constructor(private val state: MutableStateFlow<T>, pri
         store(value)
         state.value = value
     }
+
+    /** Follows what a restored backup stored: only shown, as it's kept already. */
+    internal fun show(value: T) {
+        state.value = value
+    }
 }

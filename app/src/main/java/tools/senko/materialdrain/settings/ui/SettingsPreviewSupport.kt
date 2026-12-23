@@ -1,5 +1,6 @@
 package tools.senko.materialdrain.settings.ui
 
+import android.app.Application
 import android.content.Context
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -28,6 +29,7 @@ import tools.senko.materialdrain.provider.pixeldrain.internal.Transaction
 import tools.senko.materialdrain.provider.pixeldrain.internal.UserFilesListResponse
 import tools.senko.materialdrain.provider.pixeldrain.internal.UserInfo
 import tools.senko.materialdrain.provider.pixeldrain.internal.UserListsResponse
+import tools.senko.materialdrain.backup.BackupStore
 import tools.senko.materialdrain.settings.AppSettings
 import java.time.Instant
 import java.time.temporal.ChronoUnit
@@ -45,17 +47,19 @@ import java.time.temporal.ChronoUnit
 internal fun rememberPreviewSettings(signedIn: Boolean = true): SettingsEnvironment {
     val context = LocalContext.current
     return remember(signedIn) {
+        val settings = AppSettings(context)
         val session = SessionManager(context, previewUser = if (signedIn) "sam" else null)
         val configStore = ProviderConfigStore(context).also { importExampleHosts(context, it) }
         val pixeldrain = PixeldrainStorageProvider(apiKeyProvider = { session.currentApiKey() })
         val registry = ProviderRegistry(configStore, pixeldrain) { Credentials(apiKey = session.currentApiKey()) }
         SettingsEnvironment(
-            appSettings = AppSettings(context),
+            appSettings = settings,
             authViewModel = AuthViewModel(context.resources, PreviewUserApi, session),
             accountViewModel = AccountViewModel(context.resources, PreviewUserApi, session, UiMessages()),
             apiKeyInput = "",
             onApiKeyInputChange = {},
-            hostsSettingsViewModel = HostsSettingsViewModel(context.resources, configStore, registry, ProviderUpdater(context.resources, configStore, OkHttpClient(), appVersion = 0))
+            hostsSettingsViewModel = HostsSettingsViewModel(context.resources, configStore, registry, ProviderUpdater(context.resources, configStore, OkHttpClient(), appVersion = 0)),
+            backupsViewModel = BackupsViewModel(context.resources, BackupStore(context.applicationContext as Application, settings, configStore), UiMessages())
         )
     }
 }

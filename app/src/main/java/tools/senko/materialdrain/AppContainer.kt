@@ -56,6 +56,9 @@ class AppContainer private constructor(application: Application) {
     /** The client of the API, media players stream over it too so they reuse its connections. */
     val okHttpClient get() = pixeldrainProvider.okHttpClient
 
+    /** The backups made and opened in Settings, Backups. */
+    val backupStore = tools.senko.materialdrain.backup.BackupStore(application, appSettings, providerConfigStore)
+
     /** Checks and applies updates of configs that have an update URL. */
     val providerUpdater = ProviderUpdater(
         resources = application.resources,
@@ -129,6 +132,8 @@ class AppContainer private constructor(application: Application) {
         keepSearchFresh(application)
         importBundledPixeldrainConfig(application, providerConfigStore)
         refreshBundledPixeldrainConfig(application, providerConfigStore)
+        // Planned when the setting is turned on, but a device restored from a backup has only the setting
+        if (appSettings.checkUpdatesInBackground.value) tools.senko.materialdrain.update.UpdateWorker.schedule(application, true)
         // The image loader of the whole app, with album covers and video frames read out of the files as their thumbnails
         // (see MediaCovers), and GIFs and animated WebP moving wherever they're shown (see AnimatedImages)
         // A thumbnail's read timeout, which the API's client goes without for long downloads, so a stalled one gives up

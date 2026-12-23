@@ -8,6 +8,7 @@ import tools.senko.materialdrain.filesystem.FilesystemViewModel
 import tools.senko.materialdrain.lists.ListViewModel
 import tools.senko.materialdrain.settings.ui.AccountViewModel
 import tools.senko.materialdrain.settings.ui.AuthViewModel
+import tools.senko.materialdrain.settings.ui.BackupsViewModel
 import tools.senko.materialdrain.settings.ui.HostsSettingsViewModel
 import tools.senko.materialdrain.upload.UploadViewModel
 
@@ -38,6 +39,9 @@ class ViewModelFactory(
         }
         if (modelClass.isAssignableFrom(HostsSettingsViewModel::class.java)) {
             return HostsSettingsViewModel(application.resources, container.providerConfigStore, container.providerRegistry, container.providerUpdater) as T
+        }
+        if (modelClass.isAssignableFrom(BackupsViewModel::class.java)) {
+            return BackupsViewModel(application.resources, container.backupStore, container.uiMessages) as T
         }
         throw IllegalArgumentException("Unknown ViewModel class: " + modelClass.name)
     }

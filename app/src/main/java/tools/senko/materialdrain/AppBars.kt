@@ -321,6 +321,7 @@ private fun AppSettingsPreview() = AppFramePreview(Screen.Settings) {
         apiKeyInput = "",
         onApiKeyInputChange = {},
         hostsSettingsViewModel = environment.hostsSettingsViewModel,
+        backupsViewModel = environment.backupsViewModel,
         fabHeight = 0.dp,
         isFabVisible = false,
         onNavigateBack = {}
