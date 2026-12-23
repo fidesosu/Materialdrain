@@ -168,7 +168,7 @@ fun MaterialdrainScreen() {
     val swipeTabs by appContainer.appSettings.swipeBetweenTabs.collectAsState()
     // How the players behave and how the lists look, for the screens deep down (see LocalPlayerSettings, LocalListLook)
     val playerSettings = rememberPlayerSettings(appContainer.appSettings)
-    // The app's vibrations, as the Feedback settings have them (see AppHaptics)
+    // The app's vibrations, as the settings have them (see AppHaptics)
     val appHaptics = rememberAppHaptics(appContainer.appSettings)
     val listLook = rememberListLook(appContainer.appSettings)
     val videoLoop = remember(loopVideos) { VideoLoopSetting(loopVideos, appContainer.appSettings.loopVideos::set) }

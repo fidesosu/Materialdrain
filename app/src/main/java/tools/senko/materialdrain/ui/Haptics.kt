@@ -19,7 +19,7 @@ import androidx.annotation.StringRes
 import androidx.compose.ui.res.stringResource
 import tools.senko.materialdrain.R
 
-/** How strong the app's vibrations are (Feedback settings): how hard each one is played, of the device's strongest. */
+/** How strong the app's vibrations are (Notifications and vibration settings): how hard each one is played, of the device's strongest. */
 enum class VibrationStrength(@StringRes val labelRes: Int, val scale: Float) {
     LIGHT(R.string.theme_light, 0.3f),
     MEDIUM(R.string.feedback_medium, 0.6f),
@@ -42,7 +42,7 @@ enum class HapticKind {
     LONG_PRESS
 }
 
-/** Where in the app a vibration comes from, each turned on or off in the Feedback settings. */
+/** Where in the app a vibration comes from, each turned on or off in the settings. */
 enum class HapticPlace {
     /** The miniplayer's swipes */
     PLAYER,
@@ -52,7 +52,7 @@ enum class HapticPlace {
 }
 
 /**
- * The app's vibrations, played with the Feedback settings' strength (see [VibrationStrength]) rather than the system's
+ * The app's vibrations, played with the settings' strength (see [VibrationStrength]) rather than the system's
  * fixed one, and only where they're turned on ([places]). Off altogether, [perform] does nothing.
  */
 @Immutable
@@ -113,7 +113,7 @@ class AppHaptics internal constructor(
 /** The app's vibrations for the screens deep down (the miniplayer, the tab strip), see [AppHaptics]. */
 val LocalAppHaptics = staticCompositionLocalOf { AppHaptics.None }
 
-/** [AppHaptics] as the Feedback settings have them now. */
+/** [AppHaptics] as the settings have them now. */
 @Composable
 fun rememberAppHaptics(settings: AppSettings): AppHaptics {
     val context = LocalContext.current

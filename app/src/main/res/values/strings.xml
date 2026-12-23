@@ -606,7 +606,6 @@
     <string name="settings_explain_this_setting">Explain this setting</string>
     <string name="settings_export">Export</string>
     <string name="settings_fast_downloads_of_your_files">Fast downloads of your files, paid by you</string>
-    <string name="settings_feedback">Feedback</string>
     <string name="settings_field_in_the_answer">Field in the answer</string>
     <string name="settings_fields">Fields</string>
     <string name="settings_fields_this_version_doesn_t">Fields this version doesn\'t use. They\'re kept.</string>
@@ -780,6 +779,7 @@
     <string name="settings_nothing_set_yet">Nothing set yet</string>
     <string name="settings_nothing_was_removed_from_your">Nothing was removed from your account in %1$s.</string>
     <string name="settings_notifications">Notifications</string>
+    <string name="settings_notifications_and_vibration">Notifications and vibration</string>
     <string name="settings_numbers_separated_by_commas_like">Numbers separated by commas, like 200, 201</string>
     <string name="settings_off_black_background">Off: black background.</string>
     <string name="settings_off_for_a_public_host">Off for a public host that must not see it.</string>
@@ -1053,6 +1053,7 @@
     <string name="settings_transfer_cap_removed">Transfer cap removed.</string>
     <string name="settings_transfer_cap_saved">Transfer cap saved.</string>
     <string name="settings_transfer_this_month">Transfer this month</string>
+    <string name="settings_transfers_app_updates_swipes">Transfers, app updates, swipes</string>
     <string name="settings_transfers_failures_app_updates">Transfers, failures, app updates</string>
     <string name="settings_try_it">Try it</string>
     <string name="settings_turn_off_the_wallpaper_s">Turn off the wallpaper\'s colours to choose one</string>
@@ -1079,7 +1080,7 @@
     <string name="settings_upload_tab">Upload tab</string>
     <string name="settings_uploading_a_file_with_no">Uploading a file, with no folder of its own.</string>
     <string name="settings_uploading_into_a_folder">Uploading into a folder.</string>
-    <string name="settings_uploads_downloads_search">Uploads, downloads, folder order</string>
+    <string name="settings_uploads_downloads_file_picker">Uploads, downloads, file picker</string>
     <string name="settings_use">Use</string>
     <string name="settings_use_an_api_key_instead">Use an API key instead</string>
     <string name="settings_use_picture">Use picture</string>

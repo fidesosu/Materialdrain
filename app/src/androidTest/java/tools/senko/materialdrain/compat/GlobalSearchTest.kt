@@ -173,7 +173,8 @@ class GlobalSearchTest {
         startOnFiles()
         openScreenMenu()
         tap("Settings")
-        scrollTo("Notifications")
+        scrollTo("Notifications and vibration")
+        tap("Notifications and vibration")
         tap("Notifications")
         for (kind in listOf("Transfer progress", "Completed transfers", "Failed transfers", "App updates")) {
             scrollTo(kind)

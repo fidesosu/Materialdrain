@@ -94,7 +94,7 @@ private val Indent = 24.dp
 private val GuideOffset = 10.dp
 
 /** How long the explanation behind a row's ⓘ takes to unfold. */
-private const val UNFOLD_MS = 200
+internal const val UNFOLD_MS = 200
 
 /** How dim the settings of a switch which is off are. */
 private const val DIMMED_ALPHA = 0.38f
@@ -161,7 +161,6 @@ fun SettingsScreenContent(
 @Composable
 private fun SettingsHome(environment: SettingsEnvironment, onOpen: (SettingsCategory) -> Unit, bottomRoom: Dp) {
     val scrollState = rememberScrollState()
-    val context = LocalContext.current
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -176,7 +175,7 @@ private fun SettingsHome(environment: SettingsEnvironment, onOpen: (SettingsCate
                     tile(environment) { onOpen(category) }
                     Spacer(Modifier.size(4.dp))
                 } else {
-                    PageTile(category, environment) { category.onOpen?.invoke(context) ?: onOpen(category) }
+                    PageTile(category, environment) { onOpen(category) }
                 }
             }
         }
@@ -266,7 +265,7 @@ private fun Card(content: @Composable ColumnScope.() -> Unit) {
     )
 }
 
-/** A category, which opens its page (or leaves the app): its icon, name, what it holds and a short live status. */
+/** A category, which opens its page: its icon, name, what it holds and a short live status. */
 @Composable
 private fun PageTile(category: SettingsCategory, environment: SettingsEnvironment, onOpen: () -> Unit) {
     val colors = categoryColors(category.tone)
@@ -288,15 +287,11 @@ private fun PageTile(category: SettingsCategory, environment: SettingsEnvironmen
         category.status?.invoke(environment)?.let { status ->
             Text(status, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp))
         }
-        if (category.onOpen != null) {
-            ExternalMark(Modifier.padding(end = 3.dp))
-        } else {
-            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
+        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
-/** Says that a tile or a row leaves the app, instead of the arrow of a page. */
+/** Says that a row leaves the app, instead of the arrow of a page. */
 @Composable
 private fun ExternalMark(modifier: Modifier = Modifier) {
     Icon(
@@ -626,7 +621,7 @@ private fun SettingsSearchPreview() = SettingsPreview("search")
 
 @ScreenPreviews
 @Composable
-private fun SettingsFeedbackPreview() = SettingsPreview("feedback")
+private fun SettingsNotificationsPreview() = SettingsPreview("notifications")
 
 // The pages too long for a phone's height, whole
 @LongScreenPreviews

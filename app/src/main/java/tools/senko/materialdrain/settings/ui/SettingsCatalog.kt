@@ -3,7 +3,6 @@ package tools.senko.materialdrain.settings.ui
 import tools.senko.materialdrain.ui.AppHaptics
 import tools.senko.materialdrain.ui.HapticKind
 import tools.senko.materialdrain.ui.VibrationStrength
-import tools.senko.materialdrain.ui.icons.filled.Vibration
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.os.Build
@@ -229,6 +228,16 @@ private fun buildSettingsCatalog(resources: Resources): List<SettingsCategory> =
                 summary = resources.getString(R.string.settings_3_days_ago_instead_of),
                 setting = { appSettings.relativeDates }
             ),
+            SettingsItem.Toggle(
+                title = resources.getString(R.string.settings_folders_first),
+                setting = { appSettings.foldersFirst }
+            ),
+            SettingsItem.Toggle(
+                title = resources.getString(R.string.settings_hide, SEARCH_INDEX_FILE_NAME),
+                summary = resources.getString(R.string.settings_pixeldrain_s_own_index_of),
+                info = resources.getString(R.string.settings_pixeldrain_needs_it_and_recreates),
+                setting = { appSettings.hideSearchIndex }
+            ),
             SettingsItem.Header(resources.getString(R.string.settings_previews_and_animations)),
             SettingsItem.Toggle(
                 title = resources.getString(R.string.settings_blurred_backdrop),
@@ -308,16 +317,20 @@ private fun buildSettingsCatalog(resources: Resources): List<SettingsCategory> =
     ),
 
     SettingsCategory(
-        id = "feedback",
-        title = resources.getString(R.string.settings_feedback),
-        summary = resources.getString(R.string.settings_vibration),
-        icon = Icons.Filled.Vibration,
+        id = "notifications",
+        title = resources.getString(R.string.settings_notifications_and_vibration),
+        summary = resources.getString(R.string.settings_transfers_app_updates_swipes),
+        icon = Icons.Filled.Notifications,
         tone = CategoryTone.SECONDARY,
-        status = {
-            if (!appSettings.vibration.collectAsState().value) resources.getString(R.string.media_off)
-            else resources.getString(appSettings.vibrationStrength.collectAsState().value.labelRes)
-        },
         items = listOf(
+            // Android's own page: an app can read what's on there, but not change it, so switches here would only drift from it
+            SettingsItem.Action(
+                title = resources.getString(R.string.settings_notifications),
+                summary = resources.getString(R.string.settings_transfers_failures_app_updates),
+                icon = Icons.Filled.Notifications,
+                external = true,
+                onClick = { context -> openNotificationSettings(context) }
+            ),
             SettingsItem.Toggle(
                 title = resources.getString(R.string.settings_vibration),
                 summary = resources.getString(R.string.settings_when_a_swipe_would_do),
@@ -354,20 +367,10 @@ private fun buildSettingsCatalog(resources: Resources): List<SettingsCategory> =
     SettingsCategory(
         id = "files",
         title = resources.getString(R.string.settings_files),
-        summary = resources.getString(R.string.settings_uploads_downloads_search),
+        summary = resources.getString(R.string.settings_uploads_downloads_file_picker),
         icon = Icons.Filled.Folder,
         tone = CategoryTone.PRIMARY,
         items = listOf(
-            SettingsItem.Toggle(
-                title = resources.getString(R.string.settings_hide, SEARCH_INDEX_FILE_NAME),
-                summary = resources.getString(R.string.settings_pixeldrain_s_own_index_of),
-                info = resources.getString(R.string.settings_pixeldrain_needs_it_and_recreates),
-                setting = { appSettings.hideSearchIndex }
-            ),
-            SettingsItem.Toggle(
-                title = resources.getString(R.string.settings_folders_first),
-                setting = { appSettings.foldersFirst }
-            ),
             SettingsItem.Toggle(
                 title = resources.getString(R.string.settings_copy_the_link_after_uploading),
                 info = resources.getString(R.string.settings_one_link_per_line_only),
@@ -441,16 +444,6 @@ private fun buildSettingsCatalog(resources: Resources): List<SettingsCategory> =
                 setting = { appSettings.searchResultLimit }
             )
         )
-    ),
-
-    // Android's own page: an app can read what's on there, but not change it, so switches here would only drift from it
-    SettingsCategory(
-        id = "notifications",
-        title = resources.getString(R.string.settings_notifications),
-        summary = resources.getString(R.string.settings_transfers_failures_app_updates),
-        icon = Icons.Filled.Notifications,
-        tone = CategoryTone.TERTIARY,
-        onOpen = ::openNotificationSettings
     ),
 
     SettingsCategory(
